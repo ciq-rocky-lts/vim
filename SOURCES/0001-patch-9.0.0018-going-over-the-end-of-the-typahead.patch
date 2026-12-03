@@ -1,0 +1,47 @@
+From 27efc62f5d86afcb2ecb7565587fe8dea4b036fe Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Fri, 1 Jul 2022 16:35:45 +0100
+Subject: [PATCH] patch 9.0.0018: going over the end of the typahead
+
+Problem:    Going over the end of the typahead.
+Solution:   Put a NUL after the typeahead.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2285
+Upstream: 9.0.0018
+  (https://github.com/vim/vim/commit/27efc62f5d86afcb2ecb7565587fe8dea4b036fe)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0018): Context differs only in State flag name (INSERT vs
+  MODE_INSERT in 9.0); same one-line change applied by hand. Test hunk
+  context differs; test appended at end of test_mapping.vim.
+---
+diff --git a/src/term.c b/src/term.c
+index f7ac06f..d3439d9 100644
+--- a/src/term.c
++++ b/src/term.c
+@@ -5324,6 +5324,7 @@ check_termcode(
+ 	if (*tp == ESC && !p_ek && (State & INSERT))
+ 	    continue;
+ 
++	tp[len] = NUL;
+ 	key_name[0] = NUL;	// no key name found yet
+ 	key_name[1] = NUL;	// no key name found yet
+ 	modifiers = 0;		// no modifiers yet
+diff --git a/src/testdir/test_mapping.vim b/src/testdir/test_mapping.vim
+index 741e315..6dc3127 100644
+--- a/src/testdir/test_mapping.vim
++++ b/src/testdir/test_mapping.vim
+@@ -1389,4 +1389,13 @@ func Test_map_cmdkey_redo()
+   ounmap i-
+ endfunc
+ 
++func Test_using_past_typeahead()
++  nnoremap :00 0
++  exe "norm :set \x80\xfb0=0\<CR>"
++  exe "sil norm :0\x0f\<C-U>\<CR>"
++
++  exe "norm :set \x80\xfb0=\<CR>"
++  nunmap :00
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

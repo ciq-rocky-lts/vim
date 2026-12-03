@@ -1,0 +1,95 @@
+From d6211a52ab9f53b82f884561ed43d2fe4d24ff7d Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 18 Jun 2022 19:48:14 +0100
+Subject: [PATCH] patch 8.2.5126: substitute may overrun destination buffer
+
+Problem:    Substitute may overrun destination buffer.
+Solution:   Disallow switching buffers in a substitute expression.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2129
+Upstream: 8.2.5126
+  (https://github.com/vim/vim/commit/d6211a52ab9f53b82f884561ed43d2fe4d24ff7d)
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.5126): Adds text_or_buf_locked() to ex_getln.c (+ proto),
+  taken from upstream (introduced there by an earlier refactoring patch not
+  in 8.2.2637); test appended at end of test_substitute.vim.
+---
+diff --git a/src/ex_docmd.c b/src/ex_docmd.c
+index 8bae94a..9bc40eb 100644
+--- a/src/ex_docmd.c
++++ b/src/ex_docmd.c
+@@ -6749,9 +6749,10 @@ do_exedit(
+ #endif
+ 	    )
+     {
+-	// Can't edit another file when "curbuf_lock" is set.  Only ":edit"
+-	// can bring us here, others are stopped earlier.
+-	if (*eap->arg != NUL && curbuf_locked())
++	// Can't edit another file when "textlock" or "curbuf_lock" is set.
++	// Only ":edit" or ":script" can bring us here, others are stopped
++	// earlier.
++	if (*eap->arg != NUL && text_or_buf_locked())
+ 	    return;
+ 
+ 	n = readonlymode;
+diff --git a/src/ex_getln.c b/src/ex_getln.c
+index 870f6bc..bf2de6d 100644
+--- a/src/ex_getln.c
++++ b/src/ex_getln.c
+@@ -2608,6 +2608,21 @@ text_locked(void)
+     return text_and_win_locked() || textlock != 0;
+ }
+ 
++/*
++ * Check for text, window or buffer locked.
++ * Give an error message and return TRUE if something is locked.
++ */
++    int
++text_or_buf_locked(void)
++{
++    if (text_locked())
++    {
++	text_locked_msg();
++	return TRUE;
++    }
++    return curbuf_locked();
++}
++
+ /*
+  * Check if "curbuf_lock" or "allbuf_lock" is set and return TRUE when it is
+  * and give an error message.
+diff --git a/src/proto/ex_getln.pro b/src/proto/ex_getln.pro
+index faecab2..bac501d 100644
+--- a/src/proto/ex_getln.pro
++++ b/src/proto/ex_getln.pro
+@@ -7,6 +7,7 @@ int text_and_win_locked(void);
+ void text_locked_msg(void);
+ char *get_text_locked_msg(void);
+ int text_locked(void);
++int text_or_buf_locked(void);
+ int curbuf_locked(void);
+ int allbuf_locked(void);
+ char_u *getexline(int c, void *cookie, int indent, getline_opt_T options);
+diff --git a/src/testdir/test_substitute.vim b/src/testdir/test_substitute.vim
+index 795fd3a..3537333 100644
+--- a/src/testdir/test_substitute.vim
++++ b/src/testdir/test_substitute.vim
+@@ -978,4 +978,17 @@ func Test_sub_undo_change()
+ endfunc
+ 
+ 
++" This was editing a script file from the expression
++func Test_sub_edit_scriptfile()
++  new
++  norm o0000000000000000000000000000000000000000000000000000
++  func EditScript()
++    silent! scr! Xfile
++  endfunc
++  s/\%')/\=EditScript()
++
++  delfunc EditScript
++  bwipe!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

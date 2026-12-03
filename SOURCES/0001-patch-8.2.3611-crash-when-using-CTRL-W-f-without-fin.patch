@@ -1,0 +1,80 @@
+From 615ddd5342b50a6878a907062aa471740bd9a847 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 17 Nov 2021 18:00:31 +0000
+Subject: [PATCH] patch 8.2.3611: crash when using CTRL-W f without finding a file name
+
+Problem:    Crash when using CTRL-W f without finding a file name.
+Solution:   Bail out when the file name length is zero.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2021-3973
+Upstream: 8.2.3611
+  (https://github.com/vim/vim/commit/615ddd5342b50a6878a907062aa471740bd9a847)
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.3611): Test hunk context differs; test appended at end of
+  test_visual.vim.
+Adaptation (8.2.3611): Also includes upstream 8.2.3613 (":find test fails":
+  move the len == 0 check inside the "first == TRUE" block; without it
+  ":find"/findfile() with a count stopped after the first match).
+---
+diff --git a/src/findfile.c b/src/findfile.c
+index 4f69c47..e60be0e 100644
+--- a/src/findfile.c
++++ b/src/findfile.c
+@@ -1728,6 +1728,9 @@ find_file_in_path_option(
+ 
+     if (first == TRUE)
+     {
++	if (len == 0)
++	    return NULL;
++
+ 	// copy file name into NameBuff, expanding environment variables
+ 	save_char = ptr[len];
+ 	ptr[len] = NUL;
+@@ -2109,7 +2112,12 @@ find_file_name_in_path(
+     int		c;
+ # if defined(FEAT_FIND_ID) && defined(FEAT_EVAL)
+     char_u	*tofree = NULL;
++# endif
+ 
++    if (len == 0)
++	return NULL;
++
++# if defined(FEAT_FIND_ID) && defined(FEAT_EVAL)
+     if ((options & FNAME_INCL) && *curbuf->b_p_inex != NUL)
+     {
+ 	tofree = eval_includeexpr(ptr, len);
+diff --git a/src/normal.c b/src/normal.c
+index 82f5061..1df38f2 100644
+--- a/src/normal.c
++++ b/src/normal.c
+@@ -3848,8 +3848,10 @@ get_visual_text(
+ 	    *pp = ml_get_pos(&VIsual);
+ 	    *lenp = curwin->w_cursor.col - VIsual.col + 1;
+ 	}
+-	if (has_mbyte)
+-	    // Correct the length to include the whole last character.
++	if (**pp == NUL)
++	    *lenp = 0;
++	if (has_mbyte && *lenp > 0)
++	    // Correct the length to include all bytes of the last character.
+ 	    *lenp += (*mb_ptr2len)(*pp + (*lenp - 1)) - 1;
+     }
+     reset_VIsual_and_resel();
+diff --git a/src/testdir/test_visual.vim b/src/testdir/test_visual.vim
+index 08e6be6..d76a358 100644
+--- a/src/testdir/test_visual.vim
++++ b/src/testdir/test_visual.vim
+@@ -1022,4 +1022,12 @@ func Test_visual_undo_deletes_last_line()
+ endfunc
+ 
+ 
++func Test_visual_block_ctrl_w_f()
++  " Emtpy block selected in new buffer should not result in an error.
++  au! BufNew foo sil norm f
++  edit foo
++
++  au! BufNew
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

@@ -1,0 +1,50 @@
+From e178af5a586ea023622d460779fdcabbbfac0908 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 25 Jun 2022 19:54:09 +0100
+Subject: [PATCH] patch 8.2.5160: accessing invalid memory after changing terminal size
+
+Problem:    Accessing invalid memory after changing terminal size.
+Solution:   Adjust cmdline_row and msg_row to the value of Rows.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2206
+Upstream: 8.2.5160
+  (https://github.com/vim/vim/commit/e178af5a586ea023622d460779fdcabbbfac0908)
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.5160): Also includes upstream 8.2.5161 ("might still access
+  invalid memory": extra room > 0 check in msg_may_trunc()), the immediate
+  upstream follow-up.
+---
+diff --git a/src/message.c b/src/message.c
+index 07c3943..265c863 100644
+--- a/src/message.c
++++ b/src/message.c
+@@ -932,8 +932,10 @@ msg_may_trunc(int force, char_u *s)
+     int		n;
+     int		room;
+ 
++    // If something unexpected happened "room" may be negative, check for that
++    // just in case.
+     room = (int)(Rows - cmdline_row - 1) * Columns + sc_col - 1;
+-    if ((force || (shortmess(SHM_TRUNC) && !exmode_active))
++    if (room > 0 && (force || (shortmess(SHM_TRUNC) && !exmode_active))
+ 	    && (n = (int)STRLEN(s) - room) > 0)
+     {
+ 	if (has_mbyte)
+diff --git a/src/term.c b/src/term.c
+index d6f5ebf..f7ac06f 100644
+--- a/src/term.c
++++ b/src/term.c
+@@ -3336,6 +3336,12 @@ check_shellsize(void)
+     if (Rows < min_rows())	// need room for one window and command line
+ 	Rows = min_rows();
+     limit_screen_size();
++
++    // make sure these values are not invalid
++    if (cmdline_row >= Rows)
++	cmdline_row = Rows - 1;
++    if (msg_row >= Rows)
++	msg_row = Rows - 1;
+ }
+ 
+ /*

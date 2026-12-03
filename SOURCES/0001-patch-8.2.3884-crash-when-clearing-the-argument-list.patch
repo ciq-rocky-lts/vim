@@ -1,0 +1,86 @@
+From 6f98371532fcff911b462d51bc64f2ce8a6ae682 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Fri, 24 Dec 2021 18:11:27 +0000
+Subject: [PATCH] patch 8.2.3884: crash when clearing the argument list while using it
+
+Problem:    Crash when clearing the argument list while using it.
+Solution:   Lock the argument list for ":all".
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2021-4166
+Upstream: 8.2.3884
+  (https://github.com/vim/vim/commit/6f98371532fcff911b462d51bc64f2ce8a6ae682)
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.3884): Also includes upstream 8.2.3885 (adjusts
+  Test_arglist_autocmd and Test_clear_arglist_in_all for the arglist lock:
+  ":all" now gives E1156 when an autocommand tries to change the argument
+  list, as upstream).
+---
+diff --git a/src/arglist.c b/src/arglist.c
+index 79628fd..52aaa26 100644
+--- a/src/arglist.c
++++ b/src/arglist.c
+@@ -916,6 +916,7 @@ do_arg_all(
+     tabpage_T	*old_curtab, *last_curtab;
+     win_T	*new_curwin = NULL;
+     tabpage_T	*new_curtab = NULL;
++    int		prev_arglist_locked = arglist_locked;
+ 
+ #ifdef FEAT_CMDWIN
+     if (cmdwin_type != 0)
+@@ -942,6 +943,7 @@ do_arg_all(
+     // watch out for its size to be changed.
+     alist = curwin->w_alist;
+     ++alist->al_refcount;
++    arglist_locked = TRUE;
+ 
+     old_curwin = curwin;
+     old_curtab = curtab;
+@@ -1161,6 +1163,7 @@ do_arg_all(
+ 
+     // Remove the "lock" on the argument list.
+     alist_unlink(alist);
++    arglist_locked = prev_arglist_locked;
+ 
+     --autocmd_no_enter;
+ 
+diff --git a/src/testdir/test_arglist.vim b/src/testdir/test_arglist.vim
+index 4f16941..8766d7d 100644
+--- a/src/testdir/test_arglist.vim
++++ b/src/testdir/test_arglist.vim
+@@ -479,18 +479,14 @@ func Test_arglist_autocmd()
+   new
+   " redefine arglist; go to Xxx1
+   next! Xxx1 Xxx2 Xxx3
+-  " open window for all args; Reading Xxx2 will change the arglist and the
+-  " third window will get Xxx1:
+-  "   win 1: Xxx1
+-  "   win 2: Xxx2
+-  "   win 3: Xxx1
+-  all
++  " open window for all args; Reading Xxx2 will try to change the arglist and
++  " that will fail
++  call assert_fails("all", "E1156:")
+   call assert_equal('test file Xxx1', getline(1))
+   wincmd w
+-  wincmd w
+-  call assert_equal('test file Xxx1', getline(1))
+-  rewind
+   call assert_equal('test file Xxx2', getline(1))
++  wincmd w
++  call assert_equal('test file Xxx3', getline(1))
+ 
+   autocmd! BufReadPost Xxx2
+   enew! | only
+@@ -578,4 +574,11 @@ func Test_all_not_allowed_from_cmdwin()
+   au! BufEnter
+ endfunc
+ 
++func Test_clear_arglist_in_all()
++  n 0 00 000 0000 00000 000000
++  au! * 0 n 0
++  call assert_fails("all", "E1156")
++  au! *
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

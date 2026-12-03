@@ -1,0 +1,70 @@
+From 6046aded8da002b08d380db29de2ba0268b6616e Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 22 Jun 2022 13:51:54 +0100
+Subject: [PATCH] patch 8.2.5148: invalid memory access when using expression on command line
+
+Problem:    Invalid memory access when using an expression on the command line.
+Solution:   Make sure the position does not go negative.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2175
+Upstream: 8.2.5148
+  (https://github.com/vim/vim/commit/6046aded8da002b08d380db29de2ba0268b6616e)
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.5148): Third hunk context differs (8.2.2637 lacks the
+  "remove the double quote" comment); restore of new_cmdpos placed before
+  redrawcmd() by hand.
+Adaptation (8.2.5148): Also includes upstream 8.2.5149 (#ifdef FEAT_EVAL
+  around new_cmdpos save/restore; needed for the spec's small/no-eval
+  vim-minimal build).
+---
+diff --git a/src/ex_getln.c b/src/ex_getln.c
+index bf2de6d..14776bc 100644
+--- a/src/ex_getln.c
++++ b/src/ex_getln.c
+@@ -1196,6 +1196,9 @@ cmdline_insert_reg(int *gotesc UNUSED)
+ {
+     int		i;
+     int		c;
++#ifdef FEAT_EVAL
++    int		save_new_cmdpos = new_cmdpos;
++#endif
+ 
+ #ifdef USE_ON_FLY_SCROLL
+     dont_scroll = TRUE;	// disallow scrolling here
+@@ -1214,8 +1217,6 @@ cmdline_insert_reg(int *gotesc UNUSED)
+ #ifdef FEAT_EVAL
+     /*
+      * Insert the result of an expression.
+-     * Need to save the current command line, to be able to enter
+-     * a new one...
+      */
+     new_cmdpos = -1;
+     if (c == '=')
+@@ -1256,6 +1257,10 @@ cmdline_insert_reg(int *gotesc UNUSED)
+ 	}
+ #endif
+     }
++#ifdef FEAT_EVAL
++    new_cmdpos = save_new_cmdpos;
++#endif
++
+     redrawcmd();
+     return CMDLINE_CHANGED;
+ }
+diff --git a/src/testdir/test_cmdline.vim b/src/testdir/test_cmdline.vim
+index f6b33b8..33d984c 100644
+--- a/src/testdir/test_cmdline.vim
++++ b/src/testdir/test_cmdline.vim
+@@ -1588,6 +1588,11 @@ func Test_cmdline_expr()
+   call assert_equal("\"e \<C-\>\<C-Y>", @:)
+ endfunc
+ 
++" This was making the insert position negative
++func Test_cmdline_expr_register()
++  exe "sil! norm! ?\<C-\>e0\<C-R>0\<Esc>?\<C-\>e0\<CR>"
++endfunc
++
+ " Test for 'imcmdline' and 'imsearch'
+ " This test doesn't actually test the input method functionality.
+ func Test_cmdline_inputmethod()

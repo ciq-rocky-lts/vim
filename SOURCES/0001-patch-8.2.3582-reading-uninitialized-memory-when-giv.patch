@@ -1,0 +1,31 @@
+From 15d9890eee53afc61eb0a03b878a19cb5672f732 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Thu, 4 Nov 2021 15:46:05 +0000
+Subject: [PATCH] patch 8.2.3582: reading uninitialized memory when giving spell suggestions
+
+Problem:    Reading uninitialized memory when giving spell suggestions.
+Solution:   Check that preword is not empty.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2021-3928
+Upstream: 8.2.3582
+  (https://github.com/vim/vim/commit/15d9890eee53afc61eb0a03b878a19cb5672f732)
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.3582): Upstream test Test_spell_single_word not included: it
+  adds an invalid-UTF-8 word with ":spell!", which Red Hat's backport of
+  8.2.4919 (Patch3048) rejects with E1280; upstream deleted the test for the
+  same reason in 8.2.4921.
+---
+diff --git a/src/spellsuggest.c b/src/spellsuggest.c
+index 1d8ec6a..a6c8703 100644
+--- a/src/spellsuggest.c
++++ b/src/spellsuggest.c
+@@ -1627,7 +1627,7 @@ suggest_trie_walk(
+ 		    // char, e.g., "thes," -> "these".
+ 		    p = fword + sp->ts_fidx;
+ 		    MB_PTR_BACK(fword, p);
+-		    if (!spell_iswordp(p, curwin))
++		    if (!spell_iswordp(p, curwin) && *preword != NUL)
+ 		    {
+ 			p = preword + STRLEN(preword);
+ 			MB_PTR_BACK(preword, p);

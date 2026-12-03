@@ -1,0 +1,48 @@
+From 0e8e938d497260dd57be67b4966cb27a5f72376f Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 18 Jun 2022 12:51:11 +0100
+Subject: [PATCH] patch 8.2.5122: lisp indenting my run over the end of the line
+
+Problem:    Lisp indenting my run over the end of the line.
+Solution:   Check for NUL earlier.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2125
+Upstream: 8.2.5122
+  (https://github.com/vim/vim/commit/0e8e938d497260dd57be67b4966cb27a5f72376f)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/indent.c b/src/indent.c
+index 9830685..9100b01 100644
+--- a/src/indent.c
++++ b/src/indent.c
+@@ -1927,6 +1927,8 @@ get_lisp_indent(void)
+ 			    }
+ 			}
+ 		    }
++		    if (*that == NUL)
++			break;
+ 		}
+ 		if (*that == '(' || *that == '[')
+ 		    ++parencount;
+diff --git a/src/testdir/test_indent.vim b/src/testdir/test_indent.vim
+index 5e90c87..bddef46 100644
+--- a/src/testdir/test_indent.vim
++++ b/src/testdir/test_indent.vim
+@@ -121,6 +121,16 @@ func Test_lisp_indent()
+   close!
+ endfunc
+ 
++func Test_lisp_indent_quoted()
++  " This was going past the end of the line
++  new
++  setlocal lisp autoindent
++  call setline(1, ['"[', '='])
++  normal Gvk=
++
++  bwipe!
++endfunc
++
+ " Test for setting the 'indentexpr' from a modeline
+ func Test_modeline_indent_expr()
+   let modeline = &modeline

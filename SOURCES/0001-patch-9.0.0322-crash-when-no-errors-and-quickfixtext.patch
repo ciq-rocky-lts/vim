@@ -1,0 +1,54 @@
+From 4f1b083be43f351bc107541e7b0c9655a5d2c0bb Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Mon, 29 Aug 2022 20:45:16 +0100
+Subject: [PATCH] patch 9.0.0322: crash when no errors and 'quickfixtextfunc' is set
+
+Problem:    Crash when no errors and 'quickfixtextfunc' is set.
+Solution:   Do not handle errors if there aren't any.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-3037
+Upstream: 9.0.0322
+  (https://github.com/vim/vim/commit/4f1b083be43f351bc107541e7b0c9655a5d2c0bb)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/quickfix.c b/src/quickfix.c
+index 1687412..25a10b0 100644
+--- a/src/quickfix.c
++++ b/src/quickfix.c
+@@ -4691,7 +4691,7 @@ qf_fill_buffer(qf_list_T *qfl, buf_T *buf, qfline_T *old_last, int qf_winid)
+     }
+ 
+     // Check if there is anything to display
+-    if (qfl != NULL)
++    if (qfl != NULL && qfl->qf_start != NULL)
+     {
+ 	char_u		dirname[MAXPATHL];
+ 	int		invalid_val = FALSE;
+diff --git a/src/testdir/test_quickfix.vim b/src/testdir/test_quickfix.vim
+index 72c5177..c0a9e20 100644
+--- a/src/testdir/test_quickfix.vim
++++ b/src/testdir/test_quickfix.vim
+@@ -3729,6 +3729,22 @@ func Xgetlist_empty_tests(cchar)
+   endif
+ endfunc
+ 
++func Test_empty_list_quickfixtextfunc()
++  " This was crashing.  Can only reproduce by running it in a separate Vim
++  " instance.
++  let lines =<< trim END
++      func s:Func(o)
++              cgetexpr '0'
++      endfunc
++      cope
++      let &quickfixtextfunc = 's:Func'
++      cgetfile [ex
++  END
++  call writefile(lines, 'Xquickfixtextfunc')
++  call RunVim([], [], '-e -s -S Xquickfixtextfunc -c qa')
++  call delete('Xquickfixtextfunc')
++endfunc
++
+ func Test_getqflist()
+   call Xgetlist_empty_tests('c')
+   call Xgetlist_empty_tests('l')

@@ -1,0 +1,45 @@
+From c101abff4c6756db4f5e740fde289decb9452efa Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sun, 26 Jun 2022 16:53:34 +0100
+Subject: [PATCH] patch 8.2.5164: invalid memory access after diff buffer manipulations
+
+Problem:    Invalid memory access after diff buffer manipulations.
+Solution:   Use zero offset when change removes all lines in a diff block.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2210
+Upstream: 8.2.5164
+  (https://github.com/vim/vim/commit/c101abff4c6756db4f5e740fde289decb9452efa)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/diff.c b/src/diff.c
+index 0a0594c..ff17390 100644
+--- a/src/diff.c
++++ b/src/diff.c
+@@ -390,9 +390,9 @@ diff_mark_adjust_tp(
+ 		// 2. 3. 4. 5.: inserted/deleted lines touching this diff.
+ 		if (deleted > 0)
+ 		{
++		    off = 0;
+ 		    if (dp->df_lnum[idx] >= line1)
+ 		    {
+-			off = dp->df_lnum[idx] - lnum_deleted;
+ 			if (last <= line2)
+ 			{
+ 			    // 4. delete all lines of diff
+@@ -413,6 +413,7 @@ diff_mark_adjust_tp(
+ 			else
+ 			{
+ 			    // 5. delete lines at or just before top of diff
++			    off = dp->df_lnum[idx] - lnum_deleted;
+ 			    n = off;
+ 			    dp->df_count[idx] -= line2 - dp->df_lnum[idx] + 1;
+ 			    check_unchanged = TRUE;
+@@ -421,7 +422,6 @@ diff_mark_adjust_tp(
+ 		    }
+ 		    else
+ 		    {
+-			off = 0;
+ 			if (last < line2)
+ 			{
+ 			    // 2. delete at end of diff

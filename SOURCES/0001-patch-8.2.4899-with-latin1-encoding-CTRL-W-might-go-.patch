@@ -1,0 +1,51 @@
+From ef02f16609ff0a26ffc6e20263523424980898fe Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 7 May 2022 10:49:10 +0100
+Subject: [PATCH] patch 8.2.4899: with latin1 encoding CTRL-W might go before the cmdline
+
+Problem:    With latin1 encoding CTRL-W might go before the start of the
+            command line.
+Solution:   Check already being at the start of the command line.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-1619
+Upstream: 8.2.4899
+  (https://github.com/vim/vim/commit/ef02f16609ff0a26ffc6e20263523424980898fe)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/ex_getln.c b/src/ex_getln.c
+index d324b5f..870f6bc 100644
+--- a/src/ex_getln.c
++++ b/src/ex_getln.c
+@@ -1067,10 +1067,13 @@ cmdline_erase_chars(
+ 	{
+ 	    while (p > ccline.cmdbuff && vim_isspace(p[-1]))
+ 		--p;
+-	    i = vim_iswordc(p[-1]);
+-	    while (p > ccline.cmdbuff && !vim_isspace(p[-1])
+-		    && vim_iswordc(p[-1]) == i)
+-		--p;
++	    if (p > ccline.cmdbuff)
++	    {
++		i = vim_iswordc(p[-1]);
++		while (p > ccline.cmdbuff && !vim_isspace(p[-1])
++			&& vim_iswordc(p[-1]) == i)
++		    --p;
++	    }
+ 	}
+ 	else
+ 	    --p;
+diff --git a/src/testdir/test_cmdline.vim b/src/testdir/test_cmdline.vim
+index 1dde459..f6b33b8 100644
+--- a/src/testdir/test_cmdline.vim
++++ b/src/testdir/test_cmdline.vim
+@@ -591,6 +591,9 @@ func Test_cmdline_remove_char()
+ 
+     call feedkeys(":abc def\<S-Left>\<C-U>\<C-B>\"\<CR>", 'tx')
+     call assert_equal('"def', @:, e)
++
++    " This was going before the start in latin1.
++    call feedkeys(": \<C-W>\<CR>", 'tx')
+   endfor
+ 
+   let &encoding = encoding_save

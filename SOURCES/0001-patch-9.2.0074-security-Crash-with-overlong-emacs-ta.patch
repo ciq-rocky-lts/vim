@@ -1,0 +1,63 @@
+From f6a7f469a9c0d09e84cd6cb46c3a9e76f684da2d Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Mon, 23 Feb 2026 18:30:11 +0000
+Subject: [PATCH] patch 9.2.0074: [security]: Crash with overlong emacs tag file
+
+Problem:  Crash with overlong emacs tag file, because of an OOB buffer
+          read (ehdgks0627, un3xploitable)
+Solution: Check for end of buffer and return early.
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-h4mf-vg97-hj8j
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2026-28418
+Upstream: 9.2.0074
+  (https://github.com/vim/vim/commit/f6a7f469a9c0d09e84cd6cb46c3a9e76f684da2d)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.2.0074): 8.2.2637 has the emacs-tags include handling inline
+  in find_tags() (emacs_tags_new_filename() was split out later); the early
+  "return" for a line without a comma becomes "continue" (same effect: skip
+  the line). Test: writefile() "D" flag replaced by delete().
+---
+diff --git a/src/tag.c b/src/tag.c
+index 8bd9b2c..18ca0c2 100644
+--- a/src/tag.c
++++ b/src/tag.c
+@@ -2087,6 +2087,9 @@ line_read_in:
+ 		{
+ 		    for (p = ebuf; *p && *p != ','; p++)
+ 			;
++		    // invalid
++		    if (*p == NUL)
++			continue;
+ 		    *p = NUL;
+ 
+ 		    /*
+diff --git a/src/testdir/test_taglist.vim b/src/testdir/test_taglist.vim
+index 58ad565..b990f13 100644
+--- a/src/testdir/test_taglist.vim
++++ b/src/testdir/test_taglist.vim
+@@ -236,4 +236,20 @@ func Test_tag_complete_wildoptions()
+   set tags&
+ endfunc
+ 
++" This used to crash Vim
++func Test_evil_emacs_tagfile()
++  CheckFeature emacs_tags
++  let longline = repeat('a', 515)
++  call writefile([
++	\ "\x0c",
++	\ longline
++	\ ], 'Xtags')
++  set tags=Xtags
++
++  call assert_fails(':tag a', 'E426:')
++
++  set tags&
++  call delete('Xtags')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

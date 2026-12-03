@@ -1,0 +1,69 @@
+From ccfde4d028e891a41e3548323c3d47b06fb0b83e Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Mon, 5 Sep 2022 19:51:13 +0100
+Subject: [PATCH] patch 9.0.0389: crash when 'tagfunc' closes the window
+
+Problem:    Crash when 'tagfunc' closes the window.
+Solution:   Bail out when the window was closed.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-3134
+Upstream: 9.0.0389
+  (https://github.com/vim/vim/commit/ccfde4d028e891a41e3548323c3d47b06fb0b83e)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0389): errors.h context differs (most 9.0 messages absent);
+  the new E1299 message appended at the end of errors.h.
+---
+diff --git a/src/errors.h b/src/errors.h
+index 961b029..c79a64d 100644
+--- a/src/errors.h
++++ b/src/errors.h
+@@ -393,3 +393,5 @@ EXTERN char e_illegal_character_in_word[]
+ #endif
+ EXTERN char e_warning_pointer_block_corrupted[]
+ 	INIT(= N_("E1364: Warning: Pointer block corrupted"));
++EXTERN char e_window_unexpectedly_close_while_searching_for_tags[]
++	INIT(= N_("E1299: Window unexpectedly closed while searching for tags"));
+diff --git a/src/tag.c b/src/tag.c
+index 690620e..8bd9b2c 100644
+--- a/src/tag.c
++++ b/src/tag.c
+@@ -570,6 +570,16 @@ do_tag(
+ 		max_num_matches = MAXCOL; // If less than max_num_matches
+ 					  // found: all matches found.
+ 
++	    // A tag function may do anything, which may cause various
++	    // information to become invalid.  At least check for the tagstack
++	    // to still be the same.
++	    if (tagstack != curwin->w_tagstack)
++	    {
++		emsg(_(e_window_unexpectedly_close_while_searching_for_tags));
++		FreeWild(new_num_matches, new_matches);
++		break;
++	    }
++
+ 	    // If there already were some matches for the same name, move them
+ 	    // to the start.  Avoids that the order changes when using
+ 	    // ":tnext" and jumping to another file.
+diff --git a/src/testdir/test_tagfunc.vim b/src/testdir/test_tagfunc.vim
+index f1e2b03..0a1e176 100644
+--- a/src/testdir/test_tagfunc.vim
++++ b/src/testdir/test_tagfunc.vim
+@@ -129,4 +129,17 @@ func Test_tagfunc_wipes_buffer()
+   set tagfunc=
+ endfunc
+ 
++func Test_tagfunc_closes_window()
++  split any
++  func MytagfuncClose(pat, flags, info)
++    close
++    return [{'name' : 'mytag', 'filename' : 'Xtest', 'cmd' : '1'}]
++  endfunc
++  set tagfunc=MytagfuncClose
++  call assert_fails('tag xyz', 'E1299:')
++
++  set tagfunc=
++endfunc
++
++
+ " vim: shiftwidth=2 sts=2 expandtab
