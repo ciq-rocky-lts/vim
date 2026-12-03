@@ -1,0 +1,79 @@
+From c249913edc35c0e666d783bfc21595cf9f7d9e0d Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Fri, 16 Sep 2022 22:16:59 +0100
+Subject: [PATCH] patch 9.0.0483: illegal memory access when replacing in virtualedit mode
+
+Problem:    Illegal memory access when replacing in virtualedit mode.
+Solution:   Check for replacing NUL after Tab.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-3234
+Upstream: 9.0.0483
+  (https://github.com/vim/vim/commit/c249913edc35c0e666d783bfc21595cf9f7d9e0d)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0483): One hunk context differs (8.2.2637 computes the
+  byte-length delta inline instead of new_byte_len/old_byte_len); "done =
+  TRUE" after replace_character() added by hand. Test appended at end of
+  test_virtualedit.vim.
+---
+diff --git a/src/ops.c b/src/ops.c
+index 80e0ea1..1fffd7c 100644
+--- a/src/ops.c
++++ b/src/ops.c
+@@ -1148,6 +1148,8 @@ op_replace(oparg_T *oap, int c)
+ 
+ 	while (LTOREQ_POS(curwin->w_cursor, oap->end))
+ 	{
++	    int done = FALSE;
++
+ 	    n = gchar_cursor();
+ 	    if (n != NUL)
+ 	    {
+@@ -1158,6 +1160,7 @@ op_replace(oparg_T *oap, int c)
+ 		    if (curwin->w_cursor.lnum == oap->end.lnum)
+ 			oap->end.col += (*mb_char2len)(c) - (*mb_char2len)(n);
+ 		    replace_character(c);
++		    done = TRUE;
+ 		}
+ 		else
+ 		{
+@@ -1176,10 +1179,15 @@ op_replace(oparg_T *oap, int c)
+ 			if (curwin->w_cursor.lnum == oap->end.lnum)
+ 			    getvpos(&oap->end, end_vcol);
+ 		    }
+-		    PBYTE(curwin->w_cursor, c);
++		    // with "coladd" set may move to just after a TAB
++		    if (gchar_cursor() != NUL)
++		    {
++			PBYTE(curwin->w_cursor, c);
++			done = TRUE;
++		    }
+ 		}
+ 	    }
+-	    else if (virtual_op && curwin->w_cursor.lnum == oap->end.lnum)
++	    if (!done && virtual_op && curwin->w_cursor.lnum == oap->end.lnum)
+ 	    {
+ 		int virtcols = oap->end.coladd;
+ 
+diff --git a/src/testdir/test_virtualedit.vim b/src/testdir/test_virtualedit.vim
+index e1cd20e..f4a7bab 100644
+--- a/src/testdir/test_virtualedit.vim
++++ b/src/testdir/test_virtualedit.vim
+@@ -375,4 +375,17 @@ func Test_ve_backspace()
+   close!
+ endfunc
+ 
++" this was replacing the NUL at the end of the line 
++func Test_virtualedit_replace_after_tab()
++  new
++  s/\v/	0
++  set ve=all
++  let @" = ''
++  sil! norm vPvr0
++  
++  call assert_equal("\t0", getline(1))
++  set ve&
++  bwipe!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

@@ -1,0 +1,115 @@
+From c32949b0779106ed5710ae3bffc5053e49083ab4 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 4 Jan 2023 15:56:51 +0000
+Subject: [PATCH] patch 9.0.1144: reading beyond text
+
+Problem:    Reading beyond text.
+Solution:   Add strlen_maxlen() and use it.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2023-0051
+Upstream: 9.0.1144
+  (https://github.com/vim/vim/commit/c32949b0779106ed5710ae3bffc5053e49083ab4)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.1144): strings.c does not exist in 8.2.2637:
+  vim_strlen_maxlen() added to misc2.c (+ proto/misc2.pro).
+  msg_puts_printf() in 8.2.2637 still truncated the string in place
+  (p[maxlen] = NUL); that write could itself go past the end once the length
+  check is bounded, so the block was replaced with the upstream form (copy
+  with vim_strnsave(), free afterwards). Test: writefile() "D" flag replaced
+  by delete().
+---
+diff --git a/src/message.c b/src/message.c
+index 480153d..1865b12 100644
+--- a/src/message.c
++++ b/src/message.c
+@@ -2751,19 +2751,22 @@ msg_puts_printf(char_u *str, int maxlen)
+ 
+     if (*p != NUL && !(silent_mode && p_verbose == 0))
+     {
+-	int c = -1;
++	char_u *tofree = NULL;
+ 
+-	if (maxlen > 0 && STRLEN(p) > (size_t)maxlen)
++	if (maxlen > 0 && vim_strlen_maxlen((char *)p, (size_t)maxlen)
++							     >= (size_t)maxlen)
+ 	{
+-	    c = p[maxlen];
+-	    p[maxlen] = 0;
++	    tofree = vim_strnsave(p, (size_t)maxlen);
++	    p = tofree;
++	}
++	if (p != NULL)
++	{
++	    if (info_message)
++		mch_msg((char *)p);
++	    else
++		mch_errmsg((char *)p);
++	    vim_free(tofree);
+ 	}
+-	if (info_message)
+-	    mch_msg((char *)p);
+-	else
+-	    mch_errmsg((char *)p);
+-	if (c != -1)
+-	    p[maxlen] = c;
+     }
+ 
+     msg_didout = TRUE;	    // assume that line is not empty
+diff --git a/src/misc2.c b/src/misc2.c
+index 90b8b58..7334b2f 100644
+--- a/src/misc2.c
++++ b/src/misc2.c
+@@ -1729,6 +1729,19 @@ vim_strncpy(char_u *to, char_u *from, size_t len)
+     to[len] = NUL;
+ }
+ 
++/*
++ * A version of strlen() that has a maximum length.
++ */
++    size_t
++vim_strlen_maxlen(char *s, size_t maxlen)
++{
++    size_t i;
++    for (i = 0; i < maxlen; ++i)
++	if (s[i] == NUL)
++	    break;
++    return i;
++}
++
+ /*
+  * Like strcat(), but make sure the result fits in "tosize" bytes and is
+  * always NUL terminated. "from" and "to" may overlap.
+diff --git a/src/proto/misc2.pro b/src/proto/misc2.pro
+index fc57403..0fe2290 100644
+--- a/src/proto/misc2.pro
++++ b/src/proto/misc2.pro
+@@ -45,6 +45,7 @@ char_u *strup_save(char_u *orig);
+ char_u *strlow_save(char_u *orig);
+ void del_trailing_spaces(char_u *ptr);
+ void vim_strncpy(char_u *to, char_u *from, size_t len);
++size_t vim_strlen_maxlen(char *s, size_t maxlen);
+ void vim_strcat(char_u *to, char_u *from, size_t tosize);
+ int copy_option_part(char_u **option, char_u *buf, int maxlen, char *sep_chars);
+ void vim_free(void *x);
+diff --git a/src/testdir/test_cmdline.vim b/src/testdir/test_cmdline.vim
+index 2462050..6ebc2c0 100644
+--- a/src/testdir/test_cmdline.vim
++++ b/src/testdir/test_cmdline.vim
+@@ -1806,4 +1806,16 @@ func Test_cmdwin_split_often()
+   let &columns = columns
+ endfunc
+ 
++func Test_multibyte_expression()
++  " This was using uninitialized memory.
++  let lines =<< trim END
++      set verbose=6
++      norm @=ٷ
++      qall!
++  END
++  call writefile(lines, 'XmultiScript')
++  call RunVim('', '', '-u NONE -n -e -s -S XmultiScript')
++  call delete('XmultiScript')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

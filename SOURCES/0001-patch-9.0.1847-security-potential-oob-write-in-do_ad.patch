@@ -1,0 +1,29 @@
+From 889f6af37164775192e33b233a90e86fd3df0f57 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Sat, 2 Sep 2023 19:43:33 +0200
+Subject: [PATCH] patch 9.0.1847: [security] potential oob write in do_addsub()
+
+Problem:  potential oob write in do_addsub()
+Solution: don't overflow buf2, check size in for loop()
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2023-4735
+Upstream: 9.0.1847
+  (https://github.com/vim/vim/commit/889f6af37164775192e33b233a90e86fd3df0f57)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/ops.c b/src/ops.c
+index 1fffd7c..761f23f 100644
+--- a/src/ops.c
++++ b/src/ops.c
+@@ -2799,7 +2799,7 @@ do_addsub(
+ 	    for (bit = bits; bit > 0; bit--)
+ 		if ((n >> (bit - 1)) & 0x1) break;
+ 
+-	    for (i = 0; bit > 0; bit--)
++	    for (i = 0; bit > 0 && i < (NUMBUFLEN - 1); bit--)
+ 		buf2[i++] = ((n >> (bit - 1)) & 0x1) ? '1' : '0';
+ 
+ 	    buf2[i] = '\0';

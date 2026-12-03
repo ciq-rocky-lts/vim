@@ -1,0 +1,77 @@
+From 1c3dd8ddcba63c1af5112e567215b3cec2de11d0 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 17 Sep 2022 19:43:23 +0100
+Subject: [PATCH] patch 9.0.0490: using freed memory with cmdwin and BufEnter autocmd
+
+Problem:    Using freed memory with cmdwin and BufEnter autocmd.
+Solution:   Make sure pointer to b_p_iminsert is still valid.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-3235
+Upstream: 9.0.0490
+  (https://github.com/vim/vim/commit/1c3dd8ddcba63c1af5112e567215b3cec2de11d0)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0490): Two ex_getln.c hunks applied by hand (8.2.2637 uses
+  LANGMAP instead of MODE_LANGMAP and the returncmd context differs).
+  test_cmdwin.vim does not exist in 8.2.2637 (cmdwin tests live in
+  test_cmdline.vim), so the new test was appended to test_cmdline.vim.
+---
+diff --git a/src/ex_getln.c b/src/ex_getln.c
+index 14776bc..ee0c271 100644
+--- a/src/ex_getln.c
++++ b/src/ex_getln.c
+@@ -1593,6 +1593,7 @@ getcmdline_int(
+ #endif
+     expand_T	xpc;
+     long	*b_im_ptr = NULL;
++    buf_T	*b_im_ptr_buf = NULL;	// buffer where b_im_ptr is valid
+     cmdline_info_T save_ccline;
+     int		did_save_ccline = FALSE;
+     int		cmdline_type;
+@@ -1678,6 +1679,7 @@ getcmdline_int(
+ 	    b_im_ptr = &curbuf->b_p_iminsert;
+ 	else
+ 	    b_im_ptr = &curbuf->b_p_imsearch;
++	b_im_ptr_buf = curbuf;
+ 	if (*b_im_ptr == B_IMODE_LMAP)
+ 	    State |= LANGMAP;
+ #ifdef HAVE_INPUT_METHOD
+@@ -1956,7 +1958,8 @@ getcmdline_int(
+ 		goto cmdline_not_changed;
+ 
+ 	case Ctrl_HAT:
+-		cmdline_toggle_langmap(b_im_ptr);
++		cmdline_toggle_langmap(
++				    buf_valid(b_im_ptr_buf) ? b_im_ptr : NULL);
+ 		goto cmdline_not_changed;
+ 
+ //	case '@':   only in very old vi
+@@ -2436,7 +2439,8 @@ returncmd:
+ 
+     State = save_State;
+ #ifdef HAVE_INPUT_METHOD
+-    if (b_im_ptr != NULL && *b_im_ptr != B_IMODE_LMAP)
++    if (b_im_ptr != NULL && buf_valid(b_im_ptr_buf)
++						  && *b_im_ptr != B_IMODE_LMAP)
+ 	im_save_status(b_im_ptr);
+     im_set_active(FALSE);
+ #endif
+diff --git a/src/testdir/test_cmdline.vim b/src/testdir/test_cmdline.vim
+index d78abe8..8ae354b 100644
+--- a/src/testdir/test_cmdline.vim
++++ b/src/testdir/test_cmdline.vim
+@@ -1774,4 +1774,14 @@ func Test_report_error_with_composing()
+   call assert_equal('yes', caught)
+ endfunc
+ 
++" This was using a pointer to a freed buffer
++func Test_cmdwin_freed_buffer_ptr()
++  au BufEnter * next 0| file 
++  edit 0
++  silent! norm q/
++
++  au! BufEnter
++  bwipe!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

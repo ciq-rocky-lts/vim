@@ -1,0 +1,93 @@
+From b9e717367c395490149495cf375911b5d9de889e Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 23 Jul 2022 06:53:08 +0100
+Subject: [PATCH] patch 9.0.0060: accessing uninitialized memory when completing long line
+
+Problem:    Accessing uninitialized memory when completing long line.
+Solution:   Terminate string with NUL.
+
+From 5fa9f23a63651a8abdb074b4fc2ec9b1adc6b089 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 23 Jul 2022 09:06:48 +0100
+Subject: [PATCH] patch 9.0.0061: ml_get error with nested autocommand
+
+Problem:    ml_get error with nested autocommand.
+Solution:   Also check line numbers for a nested autocommand. (closes #10761)
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2522
+Upstream: 9.0.0060
+  (https://github.com/vim/vim/commit/b9e717367c395490149495cf375911b5d9de889e),
+  9.0.0061
+  (https://github.com/vim/vim/commit/5fa9f23a63651a8abdb074b4fc2ec9b1adc6b089)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0060): Applies to the hand-ported 9.0.0045 code in
+  ins_compl_add_infercase() (NUL-terminate IObuff before copying it into the
+  growarray).
+Adaptation (9.0.0061): Source change NOT needed and not applied: 8.2.2637
+  calls check_lnums(TRUE) for every autocommand nesting level (the "if
+  (nesting == 1)" restriction that 9.0.0061 compensates for was added
+  upstream later), so nested autocommands already get valid cursor/topline.
+  Only the upstream regression test (Test_autocmd_nested_cursor_invalid) is
+  added; it passes.
+---
+diff --git a/src/insexpand.c b/src/insexpand.c
+index 66f8ac2..30f3831 100644
+--- a/src/insexpand.c
++++ b/src/insexpand.c
+@@ -576,6 +576,7 @@ ins_compl_add_infercase(
+ 			failed = TRUE;
+ 			break;
+ 		    }
++		    *p = NUL;
+ 		    STRCPY(gap.ga_data, IObuff);
+ 		    gap.ga_len = (int)STRLEN(IObuff);
+ 		}
+diff --git a/src/testdir/test_autocmd.vim b/src/testdir/test_autocmd.vim
+index 8abf911..33e3888 100644
+--- a/src/testdir/test_autocmd.vim
++++ b/src/testdir/test_autocmd.vim
+@@ -2050,6 +2050,25 @@ func Test_autocmd_nested()
+   call assert_fails('au WinNew * nested nested echo bad', 'E983:')
+ endfunc
+ 
++func Test_autocmd_nested_cursor_invalid()
++  set laststatus=0
++  copen
++  cclose
++  call setline(1, ['foo', 'bar', 'baz'])
++  3
++  augroup nested_inv
++    autocmd User foo ++nested copen
++    autocmd BufAdd * let &laststatus = 2 - &laststatus
++  augroup END
++  doautocmd User foo
++
++  augroup nested_inv
++    au!
++  augroup END
++  set laststatus&
++  bwipe!
++endfunc
++
+ func Test_autocmd_once()
+   " Without ++once WinNew triggers twice
+   let g:did_split = 0
+diff --git a/src/testdir/test_ins_complete.vim b/src/testdir/test_ins_complete.vim
+index 7fd5787..47edc0a 100644
+--- a/src/testdir/test_ins_complete.vim
++++ b/src/testdir/test_ins_complete.vim
+@@ -760,6 +760,13 @@ func Test_infercase_very_long_line()
+   exe "normal 2Go\<C-X>\<C-L>\<Esc>"
+   call assert_equal(longLine, getline(3))
+ 
++  " check that the too long text is NUL terminated
++  %del
++  norm o
++  norm 1987ax
++  exec "norm ox\<C-X>\<C-L>"
++  call assert_equal(repeat('x', 1987), getline(3))
++
+   bwipe!
+   set noic noinfercase
+ endfunc

@@ -1,0 +1,90 @@
+From 5e59ea54c0c37c2f84770f068d95280069828774 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Fri, 1 Jul 2022 22:26:20 +0100
+Subject: [PATCH] patch 9.0.0021: invalid memory access when adding word to spell word list
+
+Problem:    Invalid memory access when adding word with a control character to
+            the internal spell word list.
+Solution:   Disallow adding a word with control characters or a trailing
+            slash.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2287
+Upstream: 9.0.0021
+  (https://github.com/vim/vim/commit/5e59ea54c0c37c2f84770f068d95280069828774)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0021): store_word() hunk context differs (spell_casefold()
+  has no window argument in 8.2.2637); same one-line change applied by hand.
+---
+diff --git a/src/spellfile.c b/src/spellfile.c
+index 4d8ec8b..48002d7 100644
+--- a/src/spellfile.c
++++ b/src/spellfile.c
+@@ -4369,6 +4369,23 @@ wordtree_alloc(spellinfo_T *spin)
+     return (wordnode_T *)getroom(spin, sizeof(wordnode_T), TRUE);
+ }
+ 
++/*
++ * Return TRUE if "word" contains valid word characters.
++ * Control characters and trailing '/' are invalid.  Space is OK.
++ */
++    static int
++valid_spell_word(char_u *word)
++{
++    char_u *p;
++
++    if (enc_utf8 && !utf_valid_string(word, NULL))
++	return FALSE;
++    for (p = word; *p != NUL; p += mb_ptr2len(p))
++	if (*p < ' ' || (p[0] == '/' && p[1] == NUL))
++	    return FALSE;
++    return TRUE;
++}
++
+ /*
+  * Store a word in the tree(s).
+  * Always store it in the case-folded tree.  For a keep-case word this is
+@@ -4394,7 +4411,7 @@ store_word(
+     char_u	*p;
+ 
+     // Avoid adding illegal bytes to the word tree.
+-    if (enc_utf8 && !utf_valid_string(word, NULL))
++    if (!valid_spell_word(word))
+ 	return FAIL;
+ 
+     (void)spell_casefold(word, len, foldword, MAXWLEN);
+@@ -6197,7 +6214,7 @@ spell_add_word(
+     int		i;
+     char_u	*spf;
+ 
+-    if (enc_utf8 && !utf_valid_string(word, NULL))
++    if (!valid_spell_word(word))
+     {
+ 	emsg(_(e_illegal_character_in_word));
+ 	return;
+diff --git a/src/testdir/test_spell.vim b/src/testdir/test_spell.vim
+index 766880b..50a4ed4 100644
+--- a/src/testdir/test_spell.vim
++++ b/src/testdir/test_spell.vim
+@@ -801,6 +801,21 @@ func Test_spellsuggest_too_deep()
+   bwipe!
+ endfunc
+ 
++func Test_spell_good_word_invalid()
++  " This was adding a word with a 0x02 byte, which causes havoc.
++  enew
++  norm o0
++  sil! norm rzzWs00/
++  2
++  sil! norm VzGprzzW
++  sil! norm z=
++
++  bwipe!
++  " clear the internal word list
++  set enc=latin1
++  set enc=utf-8
++endfunc
++
+ func LoadAffAndDic(aff_contents, dic_contents)
+   set enc=latin1
+   set spellfile=

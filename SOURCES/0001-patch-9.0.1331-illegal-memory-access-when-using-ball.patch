@@ -1,0 +1,58 @@
+From e1121b139480f53d1b06f84f3e4574048108fa0b Mon Sep 17 00:00:00 2001
+From: Pavel Mayorov <pmayorov@cloudlinux.com>
+Date: Mon, 20 Feb 2023 14:35:20 +0000
+Subject: [PATCH] patch 9.0.1331: illegal memory access when using :ball in Visual mode
+
+Problem:    Illegal memory access when using :ball in Visual mode.
+Solution:   Stop Visual mode when using :ball. (Pavel Mayorov, closes #11923)
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2023-4751
+Upstream: 9.0.1331
+  (https://github.com/vim/vim/commit/e1121b139480f53d1b06f84f3e4574048108fa0b)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/buffer.c b/src/buffer.c
+index fe7195e..5fa68a1 100644
+--- a/src/buffer.c
++++ b/src/buffer.c
+@@ -5181,6 +5181,10 @@ ex_buffer_all(exarg_T *eap)
+     else
+ 	all = TRUE;
+ 
++    // Stop Visual mode, the cursor and "VIsual" may very well be invalid after
++    // switching to another buffer.
++    reset_VIsual_and_resel();
++
+     setpcmark();
+ 
+ #ifdef FEAT_GUI
+diff --git a/src/testdir/test_visual.vim b/src/testdir/test_visual.vim
+index a279362..99606c9 100644
+--- a/src/testdir/test_visual.vim
++++ b/src/testdir/test_visual.vim
+@@ -1042,4 +1042,24 @@ func Test_visual_area_adjusted_when_hiding()
+   bwipe!
+ endfunc
+ 
++" Check fix for the heap-based buffer overflow bug found in the function
++" utfc_ptr2len and reported at
++" https://huntr.dev/bounties/ae933869-a1ec-402a-bbea-d51764c6618e
++func Test_heap_buffer_overflow()
++  enew
++  set updatecount=0
++
++  norm R0
++  split other
++  norm R000
++  exe "norm \<C-V>l"
++  ball
++  call assert_equal(getpos("."), getpos("v"))
++  call assert_equal('n', mode())
++  norm zW
++
++  %bwipe!
++  set updatecount&
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

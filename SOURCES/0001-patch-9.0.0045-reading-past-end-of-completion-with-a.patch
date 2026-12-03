@@ -1,0 +1,151 @@
+From caea66442d86e7bbba3bf3dc202c3c0d549b9853 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Thu, 7 Jul 2022 19:42:04 +0100
+Subject: [PATCH] patch 9.0.0045: reading past end of completion with a long line
+
+Problem:    Reading past end of completion with a long line and 'infercase'
+            set.
+Solution:   Allocate the string if needed.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2343
+Upstream: 9.0.0045
+  (https://github.com/vim/vim/commit/caea66442d86e7bbba3bf3dc202c3c0d549b9853)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0045): 8.2.2637 has the infercase logic inline in
+  ins_compl_add_infercase() (ins_compl_infercase_gettext() was split out
+  later), so the growarray fallback was ported by hand into that function:
+  switch to an allocated growarray when IObuff is nearly full, use
+  "[failed]" on allocation failure, free the buffer after ins_compl_add();
+  the growarray result is explicitly NUL-terminated. Base build: invalid
+  read under valgrind with the upstream test case and truncated result;
+  fixed build clean and result correct.
+---
+diff --git a/src/insexpand.c b/src/insexpand.c
+index 1be065e..81f8a2a 100644
+--- a/src/insexpand.c
++++ b/src/insexpand.c
+@@ -432,6 +432,10 @@ ins_compl_add_infercase(
+     int		has_lower = FALSE;
+     int		was_letter = FALSE;
+     int		flags = 0;
++    int		res;
++    char_u	*tofree = NULL;
++    garray_T	gap;
++    int		failed = FALSE;
+ 
+     if (p_ic && curbuf->b_p_inf && len > 0)
+     {
+@@ -539,29 +543,77 @@ ins_compl_add_infercase(
+ 	    }
+ 
+ 	    // Generate encoding specific output from wide character array.
+-	    // Multi-byte characters can occupy up to five bytes more than
+-	    // ASCII characters, and we also need one byte for NUL, so stay
+-	    // six bytes away from the edge of IObuff.
+ 	    p = IObuff;
+ 	    i = 0;
+-	    while (i < actual_len && (p - IObuff + 6) < IOSIZE)
+-		if (has_mbyte)
++	    ga_init2(&gap, 1, 500);
++	    while (i < actual_len)
++	    {
++		if (gap.ga_data != NULL)
++		{
++		    if (ga_grow(&gap, 10) == FAIL)
++		    {
++			failed = TRUE;
++			break;
++		    }
++		    p = (char_u *)gap.ga_data + gap.ga_len;
++		    if (has_mbyte)
++			gap.ga_len += (*mb_char2bytes)(wca[i++], p);
++		    else
++		    {
++			*p = wca[i++];
++			++gap.ga_len;
++		    }
++		}
++		else if ((p - IObuff) + 6 >= IOSIZE)
++		{
++		    // Multi-byte characters can occupy up to five bytes more
++		    // than ASCII characters, and we also need one byte for NUL,
++		    // so when getting to six bytes from the edge of IObuff
++		    // switch to using a growarray.  Add the character in the
++		    // next round.
++		    if (ga_grow(&gap, IOSIZE) == FAIL)
++		    {
++			failed = TRUE;
++			break;
++		    }
++		    STRCPY(gap.ga_data, IObuff);
++		    gap.ga_len = (int)STRLEN(IObuff);
++		}
++		else if (has_mbyte)
+ 		    p += (*mb_char2bytes)(wca[i++], p);
+ 		else
+ 		    *(p++) = wca[i++];
+-	    *p = NUL;
+-
++	    }
+ 	    vim_free(wca);
+-	}
+ 
+-	str = IObuff;
++	    if (failed || (gap.ga_data != NULL && ga_grow(&gap, 1) == FAIL))
++	    {
++		ga_clear(&gap);
++		str = (char_u *)"[failed]";
++	    }
++	    else if (gap.ga_data != NULL)
++	    {
++		((char_u *)gap.ga_data)[gap.ga_len] = NUL;
++		tofree = gap.ga_data;
++		str = tofree;
++	    }
++	    else
++	    {
++		*p = NUL;
++		str = IObuff;
++	    }
++	}
++	else
++	    str = IObuff;
+     }
+     if (cont_s_ipos)
+ 	flags |= CP_CONT_S_IPOS;
+     if (icase)
+ 	flags |= CP_ICASE;
+ 
+-    return ins_compl_add(str, len, fname, NULL, NULL, dir, flags, FALSE);
++    res = ins_compl_add(str, len, fname, NULL, NULL, dir, flags, FALSE);
++    vim_free(tofree);
++    return res;
+ }
+ 
+ /*
+diff --git a/src/testdir/test_ins_complete.vim b/src/testdir/test_ins_complete.vim
+index 45d0dee..5521f41 100644
+--- a/src/testdir/test_ins_complete.vim
++++ b/src/testdir/test_ins_complete.vim
+@@ -749,4 +749,20 @@ func Test_complete_overrun()
+   bwipe!
+ endfunc
+ 
++func Test_infercase_very_long_line()
++  " this was truncating the line when inferring case
++  new
++  let longLine = "blah "->repeat(300)
++  let verylongLine = "blah "->repeat(400)
++  call setline(1, verylongLine)
++  call setline(2, longLine)
++  set ic infercase
++  exe "normal 2Go\<C-X>\<C-L>\<Esc>"
++  call assert_equal(longLine, getline(3))
++
++  bwipe!
++  set noic noinfercase
++endfunc
++
++
+ " vim: shiftwidth=2 sts=2 expandtab

@@ -1,0 +1,46 @@
+From f6d28fe2c95c678cc3202cc5dc825a3fcc709e93 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Tue, 5 Sep 2023 20:18:06 +0200
+Subject: [PATCH] patch 9.0.1873: [security] heap-buffer-overflow in vim_regsub_both
+
+Problem:  heap-buffer-overflow in vim_regsub_both
+Solution: Disallow exchanging windows when textlock is active
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2023-4781
+Upstream: 9.0.1873
+  (https://github.com/vim/vim/commit/f6d28fe2c95c678cc3202cc5dc825a3fcc709e93)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/ex_cmds.c b/src/ex_cmds.c
+index db4eba9..013d598 100644
+--- a/src/ex_cmds.c
++++ b/src/ex_cmds.c
+@@ -4397,6 +4397,9 @@ ex_substitute(exarg_T *eap)
+ 		{
+ 		    nmatch = curbuf->b_ml.ml_line_count - sub_firstlnum + 1;
+ 		    skip_match = TRUE;
++		    // safety check
++		    if (nmatch < 0)
++			goto skip;
+ 		}
+ 
+ 		// Need room for:
+diff --git a/src/window.c b/src/window.c
+index 96c3a99..232914e 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -1725,6 +1725,11 @@ win_rotate(int upwards, int count)
+ 	beep_flush();
+ 	return;
+     }
++    if (text_or_buf_locked())
++    {
++	beep_flush();
++	return;
++    }
+ 
+ #ifdef FEAT_GUI
+     need_mouse_correct = TRUE;

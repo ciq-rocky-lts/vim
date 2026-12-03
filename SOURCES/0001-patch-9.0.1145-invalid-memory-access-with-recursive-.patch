@@ -1,0 +1,61 @@
+From 3ac1d97a1d9353490493d30088256360435f7731 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 4 Jan 2023 17:17:54 +0000
+Subject: [PATCH] patch 9.0.1145: invalid memory access with recursive substitute expression
+
+Problem:    Invalid memory access with recursive substitute expression.
+Solution:   Check the return value of vim_regsub().
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2023-0054
+Upstream: 9.0.1145
+  (https://github.com/vim/vim/commit/3ac1d97a1d9353490493d30088256360435f7731)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.1145): Context differs (vim_regsub() signature in 8.2.2637
+  takes copy/magic/backslash flags); the "sublen <= 0" check applied by
+  hand. Test: writefile() "D" flag replaced by delete(). Upstream reproducer
+  is valgrind-clean on both base and patched builds (not reproduced; fix
+  kept as upstream).
+---
+diff --git a/src/eval.c b/src/eval.c
+index da6d9a6..59cddee 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -6355,6 +6355,11 @@ do_string_sub(
+ 	     * - The text after the match.
+ 	     */
+ 	    sublen = vim_regsub(&regmatch, sub, expr, tail, FALSE, TRUE, FALSE);
++	    if (sublen <= 0)
++	    {
++		ga_clear(&ga);
++		break;
++	    }
+ 	    if (ga_grow(&ga, (int)((end - tail) + sublen -
+ 			    (regmatch.endp[0] - regmatch.startp[0]))) == FAIL)
+ 	    {
+diff --git a/src/testdir/test_substitute.vim b/src/testdir/test_substitute.vim
+index d0d20cf..cb9fd95 100644
+--- a/src/testdir/test_substitute.vim
++++ b/src/testdir/test_substitute.vim
+@@ -1011,4 +1011,21 @@ func Test_sub_expr_goto_other_file()
+   call delete('Xfileone')
+ endfunc
+ 
++func Test_recursive_expr_substitute()
++  " this was reading invalid memory
++  let lines =<< trim END
++      func Repl(g, n)
++        s
++        r%:s000
++      endfunc
++      next 0
++      let caught = 0
++      s/\%')/\=Repl(0, 0)
++      qall!
++  END
++  call writefile(lines, 'XexprSubst')
++  call RunVim([], [], '--clean -S XexprSubst')
++  call delete('XexprSubst')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

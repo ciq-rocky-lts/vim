@@ -1,0 +1,70 @@
+From d6c67629ed05aae436164eec474832daf8ba7420 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 24 Aug 2022 20:07:22 +0100
+Subject: [PATCH] patch 9.0.0260: using freed memory when using 'quickfixtextfunc' recursively
+
+Problem:    Using freed memory when using 'quickfixtextfunc' recursively.
+Solution:   Do not allow for recursion.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2982
+Upstream: 9.0.0260
+  (https://github.com/vim/vim/commit/d6c67629ed05aae436164eec474832daf8ba7420)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/quickfix.c b/src/quickfix.c
+index 910c806..63bffdb 100644
+--- a/src/quickfix.c
++++ b/src/quickfix.c
+@@ -4604,6 +4604,11 @@ call_qftf_func(qf_list_T *qfl, int qf_winid, long start_idx, long end_idx)
+ {
+     callback_T	*cb = &qftf_cb;
+     list_T	*qftf_list = NULL;
++    static int	recursive = FALSE;
++
++    if (recursive)
++	return NULL;  // this doesn't work properly recursively
++    recursive = TRUE;
+ 
+     // If 'quickfixtextfunc' is set, then use the user-supplied function to get
+     // the text to display. Use the local value of 'quickfixtextfunc' if it is
+@@ -4618,7 +4623,10 @@ call_qftf_func(qf_list_T *qfl, int qf_winid, long start_idx, long end_idx)
+ 
+ 	// create the dict argument
+ 	if ((d = dict_alloc_lock(VAR_FIXED)) == NULL)
++	{
++	    recursive = FALSE;
+ 	    return NULL;
++	}
+ 	dict_add_number(d, "quickfix", (long)IS_QF_LIST(qfl));
+ 	dict_add_number(d, "winid", (long)qf_winid);
+ 	dict_add_number(d, "id", (long)qfl->qf_id);
+@@ -4641,6 +4649,7 @@ call_qftf_func(qf_list_T *qfl, int qf_winid, long start_idx, long end_idx)
+ 	dict_unref(d);
+     }
+ 
++    recursive = FALSE;
+     return qftf_list;
+ }
+ 
+diff --git a/src/testdir/test_quickfix.vim b/src/testdir/test_quickfix.vim
+index b47a359..2134b6a 100644
+--- a/src/testdir/test_quickfix.vim
++++ b/src/testdir/test_quickfix.vim
+@@ -5414,4 +5414,16 @@ func Test_lopen_bwipe_all()
+ endfunc
+ 
+ 
++func Test_quickfixtextfunc_recursive()
++  func s:QFTfunc(o)
++    cgete '0'
++  endfunc
++  copen
++  let &quickfixtextfunc = 's:QFTfunc'
++  cex ""
++
++  let &quickfixtextfunc = ''
++  cclose
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

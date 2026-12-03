@@ -1,0 +1,48 @@
+From 3d51ce18ab1be4f9f6061568a4e7fabf00b21794 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Fri, 1 Jul 2022 15:26:15 +0100
+Subject: [PATCH] patch 9.0.0017: accessing memory beyond the end of the line
+
+Problem:    Accessing memory beyond the end of the line.
+Solution:   Stop Visual mode when closing a window.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2284
+Upstream: 9.0.0017
+  (https://github.com/vim/vim/commit/3d51ce18ab1be4f9f6061568a4e7fabf00b21794)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/testdir/test_visual.vim b/src/testdir/test_visual.vim
+index d76a358..a279362 100644
+--- a/src/testdir/test_visual.vim
++++ b/src/testdir/test_visual.vim
+@@ -1030,4 +1030,16 @@ func Test_visual_block_ctrl_w_f()
+   au! BufNew
+ endfunc
+ 
++func Test_visual_area_adjusted_when_hiding()
++  " The Visual area ended after the end of the line after :hide
++  call setline(1, 'xxx')
++  vsplit Xfile
++  call setline(1, 'xxxxxxxx')
++  norm! $o
++  hid
++  norm! zW
++  bwipe!
++  bwipe!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab
+diff --git a/src/window.c b/src/window.c
+index fad2743..e2d7063 100644
+--- a/src/window.c
++++ b/src/window.c
+@@ -2540,6 +2540,8 @@ win_close(win_T *win, int free_buf)
+ 	 */
+ 	if (wp->w_buffer != curbuf)
+ 	{
++	    reset_VIsual_and_resel();	// stop Visual mode
++
+ 	    other_buffer = TRUE;
+ 	    win->w_closing = TRUE;
+ 	    apply_autocmds(EVENT_BUFLEAVE, NULL, NULL, FALSE, curbuf);

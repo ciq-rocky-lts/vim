@@ -1,0 +1,301 @@
+From 9c23f9bb5fe435b28245ba8ac65aa0ca6b902c04 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sun, 26 Dec 2021 14:23:22 +0000
+Subject: [PATCH] patch 8.2.3902: Vim9: double free with nested :def function
+
+Problem:    Vim9: double free with nested :def function.
+Solution:   Pass "line_to_free" from compile_def_function() and make sure
+            cmdlinep is valid.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2021-4173
+Upstream: 8.2.3902
+  (https://github.com/vim/vim/commit/9c23f9bb5fe435b28245ba8ac65aa0ca6b902c04)
+Also includes upstream: 8.2.2762 8.2.3927
+Omitted src/version.c changes (downstream policy).
+Adaptation (8.2.3902): Also includes the src part of upstream 8.2.2762 (copy
+  the line in compile_def_function(); prerequisite: in 8.2.2637
+  get_function_body() freed the uf_lines entry itself) and the follow-up fix
+  8.2.3927 (don't free both cmdline and line_to_free in
+  lambda_function_body()). lambda_function_body() in 8.2.2637 predates the
+  eval_tofree_ga rework, so the "eap.nextcmd != NULL" / "cmdline ==
+  line_to_free" changes were applied by hand to the older
+  eval_tofree_cmdline code. Base build double-free reproduced with the
+  upstream test under valgrind; fixed build clean.
+---
+diff --git a/src/proto/userfunc.pro b/src/proto/userfunc.pro
+index 08dedae..b0acce5 100644
+--- a/src/proto/userfunc.pro
++++ b/src/proto/userfunc.pro
+@@ -34,7 +34,7 @@ char_u *printable_func_name(ufunc_T *fp);
+ char_u *trans_function_name(char_u **pp, int *is_global, int skip, int flags, funcdict_T *fdp, partial_T **partial, type_T **type);
+ char_u *untrans_function_name(char_u *name);
+ void list_functions(regmatch_T *regmatch);
+-ufunc_T *define_function(exarg_T *eap, char_u *name_arg);
++ufunc_T *define_function(exarg_T *eap, char_u *name_arg, char_u **line_to_free);
+ void ex_function(exarg_T *eap);
+ void ex_defcompile(exarg_T *eap);
+ int eval_fname_script(char_u *p);
+diff --git a/src/testdir/test_vim9_func.vim b/src/testdir/test_vim9_func.vim
+index 2697c29..390c520 100644
+--- a/src/testdir/test_vim9_func.vim
++++ b/src/testdir/test_vim9_func.vim
+@@ -1117,6 +1117,26 @@ def Test_error_in_nested_function()
+   assert_fails('FuncWithForwardCall()', 'E1096:', '', 1, 'FuncWithForwardCall')
+ enddef
+ 
++def Test_nested_functin_with_nextcmd()
++  var lines =<< trim END
++      vim9script
++      # Define an outer function
++      def FirstFunction()
++        # Define an inner function
++        def SecondFunction()
++          # the function has a body, a double free is detected.
++          AAAAA
++
++         # enddef followed by | or } followed by # one or more characters
++         enddef|BBBB
++      enddef
++
++      # Compile all functions
++      defcompile
++  END
++  CheckScriptFailure(lines, 'E476: Invalid command: AAAAA')
++enddef
++
+ def Test_return_type_wrong()
+   CheckScriptFailure([
+         'def Func(): number',
+diff --git a/src/userfunc.c b/src/userfunc.c
+index a53c476..ef1a048 100644
+--- a/src/userfunc.c
++++ b/src/userfunc.c
+@@ -646,12 +646,14 @@ get_function_body(
+ 	}
+ 	else
+ 	{
+-	    vim_free(*line_to_free);
+ 	    if (eap->getline == NULL)
+ 		theline = getcmdline(':', 0L, indent, getline_options);
+ 	    else
+ 		theline = eap->getline(':', eap->cookie, indent,
+ 							      getline_options);
++	    if (*eap->cmdlinep == *line_to_free)
++		*eap->cmdlinep = theline;
++	    vim_free(*line_to_free);
+ 	    *line_to_free = theline;
+ 	}
+ 	if (KeyTyped)
+@@ -743,7 +745,8 @@ get_function_body(
+ 			// we can simply point into it, otherwise we need to
+ 			// change "eap->cmdlinep".
+ 			eap->nextcmd = nextcmd;
+-			if (*line_to_free != NULL)
++			if (*line_to_free != NULL
++					    && *eap->cmdlinep != *line_to_free)
+ 			{
+ 			    vim_free(*eap->cmdlinep);
+ 			    *eap->cmdlinep = *line_to_free;
+@@ -971,10 +974,11 @@ lambda_function_body(
+     ga_init2(&newlines, (int)sizeof(char_u *), 10);
+     if (get_function_body(&eap, &newlines, NULL, &line_to_free) == FAIL)
+     {
+-	vim_free(cmdline);
++	if (cmdline != line_to_free)
++	    vim_free(cmdline);
+ 	goto erret;
+     }
+-    if (cmdline != NULL)
++    if (eap.nextcmd != NULL)
+     {
+ 	// Something comes after the "}".
+ 	*arg = eap.nextcmd;
+@@ -982,6 +986,8 @@ lambda_function_body(
+ 	// "arg" points into cmdline, need to keep the line and free it later.
+ 	vim_free(evalarg->eval_tofree_cmdline);
+ 	evalarg->eval_tofree_cmdline = cmdline;
++	if (cmdline == line_to_free)
++	    line_to_free = NULL;
+     }
+     else
+ 	*arg = (char_u *)"";
+@@ -3536,9 +3542,8 @@ list_functions(regmatch_T *regmatch)
+  * Returns a pointer to the function or NULL if no function defined.
+  */
+     ufunc_T *
+-define_function(exarg_T *eap, char_u *name_arg)
++define_function(exarg_T *eap, char_u *name_arg, char_u **line_to_free)
+ {
+-    char_u	*line_to_free = NULL;
+     int		j;
+     int		c;
+     int		saved_did_emsg;
+@@ -3790,7 +3795,7 @@ define_function(exarg_T *eap, char_u *name_arg)
+     if (get_function_args(&p, ')', &newargs,
+ 			eap->cmdidx == CMD_def ? &argtypes : NULL, FALSE,
+ 			 NULL, &varargs, &default_args, eap->skip,
+-			 eap, &line_to_free) == FAIL)
++			 eap, line_to_free) == FAIL)
+ 	goto errret_2;
+     whitep = p;
+ 
+@@ -3891,7 +3896,7 @@ define_function(exarg_T *eap, char_u *name_arg)
+     // Save the starting line number.
+     sourcing_lnum_top = SOURCING_LNUM;
+ 
+-    if (get_function_body(eap, &newlines, line_arg, &line_to_free) == FAIL)
++    if (get_function_body(eap, &newlines, line_arg, line_to_free) == FAIL)
+ 	goto erret;
+ 
+     /*
+@@ -4186,7 +4191,6 @@ errret_2:
+ 	VIM_CLEAR(fp->uf_arg_types);
+ ret_free:
+     ga_clear_strings(&argtypes);
+-    vim_free(line_to_free);
+     vim_free(fudi.fd_newkey);
+     if (name != name_arg)
+ 	vim_free(name);
+@@ -4202,7 +4206,10 @@ ret_free:
+     void
+ ex_function(exarg_T *eap)
+ {
+-    (void)define_function(eap, NULL);
++    char_u *line_to_free = NULL;
++
++    (void)define_function(eap, NULL, &line_to_free);
++    vim_free(line_to_free);
+ }
+ 
+ /*
+diff --git a/src/vim9compile.c b/src/vim9compile.c
+index ae7b253..de7149a 100644
+--- a/src/vim9compile.c
++++ b/src/vim9compile.c
+@@ -5152,11 +5152,13 @@ fill_exarg_from_cctx(exarg_T *eap, cctx_T *cctx)
+  * Compile a nested :def command.
+  */
+     static char_u *
+-compile_nested_function(exarg_T *eap, cctx_T *cctx)
++compile_nested_function(exarg_T *eap, cctx_T *cctx, char_u **line_to_free)
+ {
+     int		is_global = *eap->arg == 'g' && eap->arg[1] == ':';
+     char_u	*name_start = eap->arg;
+     char_u	*name_end = to_name_end(eap->arg, TRUE);
++    int		off;
++    char_u	*func_name;
+     char_u	*lambda_name;
+     ufunc_T	*ufunc;
+     int		r = FAIL;
+@@ -5204,7 +5206,17 @@ compile_nested_function(exarg_T *eap, cctx_T *cctx)
+     lambda_name = vim_strsave(get_lambda_name());
+     if (lambda_name == NULL)
+ 	return NULL;
+-    ufunc = define_function(eap, lambda_name);
++
++    // This may free the current line, make a copy of the name.
++    off = is_global ? 2 : 0;
++    func_name = vim_strnsave(name_start + off, name_end - name_start - off);
++    if (func_name == NULL)
++    {
++	r = FAIL;
++	goto theend;
++    }
++
++    ufunc = define_function(eap, lambda_name, line_to_free);
+ 
+     if (ufunc == NULL)
+     {
+@@ -5236,21 +5248,14 @@ compile_nested_function(exarg_T *eap, cctx_T *cctx)
+ 
+     if (is_global)
+     {
+-	char_u *func_name = vim_strnsave(name_start + 2,
+-						    name_end - name_start - 2);
+-
+-	if (func_name == NULL)
+-	    r = FAIL;
+-	else
+-	{
+-	    r = generate_NEWFUNC(cctx, lambda_name, func_name);
+-	    lambda_name = NULL;
+-	}
++	r = generate_NEWFUNC(cctx, lambda_name, func_name);
++	func_name = NULL;
++	lambda_name = NULL;
+     }
+     else
+     {
+ 	// Define a local variable for the function reference.
+-	lvar_T	*lvar = reserve_local(cctx, name_start, name_end - name_start,
++	lvar_T	*lvar = reserve_local(cctx, func_name, name_end - name_start,
+ 						    TRUE, ufunc->uf_func_type);
+ 
+ 	if (lvar == NULL)
+@@ -5263,6 +5268,7 @@ compile_nested_function(exarg_T *eap, cctx_T *cctx)
+ 
+ theend:
+     vim_free(lambda_name);
++    vim_free(func_name);
+     return r == FAIL ? NULL : (char_u *)"";
+ }
+ 
+@@ -8185,6 +8191,7 @@ compile_def_function(
+ 	cctx_T	    *outer_cctx)
+ {
+     char_u	*line = NULL;
++    char_u	*line_to_free = NULL;
+     char_u	*p;
+     char	*errormsg = NULL;	// error message
+     cctx_T	cctx;
+@@ -8343,6 +8350,14 @@ compile_def_function(
+ #endif
+ 		break;
+ 	    }
++	    // Make a copy, splitting off nextcmd and removing trailing spaces
++	    // may change it.
++	    if (line != NULL)
++	    {
++		line = vim_strsave(line);
++		vim_free(line_to_free);
++		line_to_free = line;
++	    }
+ 	}
+ 
+ 	CLEAR_FIELD(ea);
+@@ -8537,7 +8552,7 @@ compile_def_function(
+ 	{
+ 	    case CMD_def:
+ 		    ea.arg = p;
+-		    line = compile_nested_function(&ea, &cctx);
++		    line = compile_nested_function(&ea, &cctx, &line_to_free);
+ 		    break;
+ 
+ 	    case CMD_function:
+@@ -8791,6 +8806,7 @@ erret:
+     if (do_estack_push)
+ 	estack_pop();
+ 
++    vim_free(line_to_free);
+     free_imported(&cctx);
+     free_locals(&cctx);
+     ga_clear(&cctx.ctx_type_stack);
+diff --git a/src/vim9execute.c b/src/vim9execute.c
+index 6b8cd07..d678b21 100644
+--- a/src/vim9execute.c
++++ b/src/vim9execute.c
+@@ -2609,10 +2609,12 @@ call_def_function(
+ 		else
+ 		{
+ 		    exarg_T ea;
++		    char_u  *line_to_free = NULL;
+ 
+ 		    CLEAR_FIELD(ea);
+ 		    ea.cmd = ea.arg = iptr->isn_arg.string;
+-		    define_function(&ea, NULL);
++		    define_function(&ea, NULL, &line_to_free);
++		    vim_free(line_to_free);
+ 		}
+ 		break;
+ 

@@ -1,0 +1,52 @@
+From 4c6fe2e2ea62469642ed1d80b16d39e616b25cf5 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Sat, 2 Sep 2023 19:30:03 +0200
+Subject: [PATCH] patch 9.0.1846: [security] crash in fullcommand
+
+Problem:  crash in fullcommand
+Solution: Check for typeval correctly
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2023-4734
+Upstream: 9.0.1846
+  (https://github.com/vim/vim/commit/4c6fe2e2ea62469642ed1d80b16d39e616b25cf5)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.1846): f_fullcommand() in 8.2.2637 has no argument type
+  check and read argvars[0].vval.v_string directly at declaration (crash on
+  a Number or NULL string); replaced with tv_get_string(&argvars[0]) as
+  upstream (which never returns NULL, so the upstream NULL check is not
+  needed). Test appended at end of test_functions.vim.
+---
+diff --git a/src/ex_docmd.c b/src/ex_docmd.c
+index 553f471..e14d833 100644
+--- a/src/ex_docmd.c
++++ b/src/ex_docmd.c
+@@ -3713,9 +3713,11 @@ cmd_exists(char_u *name)
+ f_fullcommand(typval_T *argvars, typval_T *rettv)
+ {
+     exarg_T  ea;
+-    char_u   *name = argvars[0].vval.v_string;
++    char_u   *name;
+     char_u   *p;
+ 
++    name = tv_get_string(&argvars[0]);
++
+     while (name[0] != NUL && name[0] == ':')
+ 	name++;
+     name = skip_range(name, TRUE, NULL);
+diff --git a/src/testdir/test_functions.vim b/src/testdir/test_functions.vim
+index ca57c30..ad3c717 100644
+--- a/src/testdir/test_functions.vim
++++ b/src/testdir/test_functions.vim
+@@ -2650,4 +2650,9 @@ func Test_browsedir()
+   call assert_fails('call browsedir("open", [])', 'E730:')
+ endfunc
+ 
++func Test_fullcommand()
++  " this used to crash vim
++  call assert_equal('', fullcommand(10))
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

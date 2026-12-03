@@ -1,0 +1,66 @@
+From 4bf1006cae7e87259ccd5219128c3dba75774441 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Tue, 28 Dec 2021 17:23:12 +0000
+Subject: [PATCH] patch 8.2.3923: Vim9: double free with split argument list in nested function
+
+Problem:    Vim9: double free if a nested function has a line break in the
+            argument list.
+Solution:   Set cmdlinep when freeing the previous line.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2021-4187
+Upstream: 8.2.3923
+  (https://github.com/vim/vim/commit/4bf1006cae7e87259ccd5219128c3dba75774441)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/testdir/test_vim9_func.vim b/src/testdir/test_vim9_func.vim
+index 390c520..a87dc95 100644
+--- a/src/testdir/test_vim9_func.vim
++++ b/src/testdir/test_vim9_func.vim
+@@ -1117,7 +1117,7 @@ def Test_error_in_nested_function()
+   assert_fails('FuncWithForwardCall()', 'E1096:', '', 1, 'FuncWithForwardCall')
+ enddef
+ 
+-def Test_nested_functin_with_nextcmd()
++def Test_nested_function_with_nextcmd()
+   var lines =<< trim END
+       vim9script
+       # Define an outer function
+@@ -1137,6 +1137,24 @@ def Test_nested_functin_with_nextcmd()
+   CheckScriptFailure(lines, 'E476: Invalid command: AAAAA')
+ enddef
+ 
++def Test_nested_function_with_args_split()
++  var lines =<< trim END
++      vim9script
++      def FirstFunction()
++        def SecondFunction(
++        )
++        # had a double free if the right parenthesis of the nested function is
++        # on the next line
++         
++        enddef|BBBB
++      enddef
++      # Compile all functions
++      defcompile
++  END
++  # FIXME: this should fail on the BBBB
++  CheckScriptSuccess(lines)
++enddef
++
+ def Test_return_type_wrong()
+   CheckScriptFailure([
+         'def Func(): number',
+diff --git a/src/userfunc.c b/src/userfunc.c
+index ef1a048..a1e5c68 100644
+--- a/src/userfunc.c
++++ b/src/userfunc.c
+@@ -215,6 +215,8 @@ get_function_args(
+ 	    if (theline == NULL)
+ 		break;
+ 	    vim_free(*line_to_free);
++	    if (*eap->cmdlinep == *line_to_free)
++		*eap->cmdlinep = theline;
+ 	    *line_to_free = theline;
+ 	    whitep = (char_u *)" ";
+ 	    p = skipwhite(theline);

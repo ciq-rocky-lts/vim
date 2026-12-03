@@ -1,0 +1,43 @@
+From 8e4b76da1d7e987d43ca960dfbc372d1c617466f Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 7 May 2022 11:28:06 +0100
+Subject: [PATCH] patch 8.2.4901: NULL pointer access when using invalid pattern
+
+Problem:    NULL pointer access when using invalid pattern.
+Solution:   Check for failed regexp program.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-1620
+Upstream: 8.2.4901
+  (https://github.com/vim/vim/commit/8e4b76da1d7e987d43ca960dfbc372d1c617466f)
+Omitted src/version.c changes (downstream policy).
+---
+diff --git a/src/buffer.c b/src/buffer.c
+index 901bfa4..3e06fb9 100644
+--- a/src/buffer.c
++++ b/src/buffer.c
+@@ -2897,7 +2897,7 @@ fname_match(
+ 	rmp->rm_ic = p_fic || ignore_case;
+ 	if (vim_regexec(rmp, name, (colnr_T)0))
+ 	    match = name;
+-	else
++	else if (rmp->regprog != NULL)
+ 	{
+ 	    // Replace $(HOME) with '~' and try matching again.
+ 	    p = home_replace_save(NULL, name);
+diff --git a/src/testdir/test_buffer.vim b/src/testdir/test_buffer.vim
+index 4e8a79f..7524f0a 100644
+--- a/src/testdir/test_buffer.vim
++++ b/src/testdir/test_buffer.vim
+@@ -381,4 +381,11 @@ func Test_balt()
+   call assert_equal('OtherBuffer', bufname())
+ endfunc
+ 
++" this was using a NULL pointer after failing to use the pattern
++func Test_buf_pattern_invalid()
++  vsplit 0000000
++  silent! buf [0--]\&\zs*\zs*e
++  bwipe!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

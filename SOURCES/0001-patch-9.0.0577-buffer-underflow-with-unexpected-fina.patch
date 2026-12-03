@@ -1,0 +1,115 @@
+From 96b9bf8f74af8abf1e30054f996708db7dc285be Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 24 Sep 2022 17:24:12 +0100
+Subject: [PATCH] patch 9.0.0577: buffer underflow with unexpected :finally
+
+Problem:    Buffer underflow with unexpected :finally.
+Solution:   Check CSF_TRY can be found.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-3296
+Upstream: 9.0.0577
+  (https://github.com/vim/vim/commit/96b9bf8f74af8abf1e30054f996708db7dc285be)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0577): Ported without the upstream re-indentation of
+  ex_finally()/ex_endtry() bodies: the search for the matching ":try" is
+  done up front with "idx >= 0" and E606/E602 is given when none is found;
+  the later "idx > 0" loops are removed. Logic matches upstream.
+Adaptation (9.0.0577): Test: 8.2.2637 tests cannot "import './vim9.vim' as
+  v9"; uses "source vim9.vim" and CheckScriptFailure() instead.
+---
+diff --git a/src/ex_eval.c b/src/ex_eval.c
+index f6f766a..12b7d05 100644
+--- a/src/ex_eval.c
++++ b/src/ex_eval.c
+@@ -1777,23 +1777,21 @@ ex_finally(exarg_T *eap)
+     int		pending = CSTP_NONE;
+     cstack_T	*cstack = eap->cstack;
+ 
+-    if (cstack->cs_trylevel <= 0 || cstack->cs_idx < 0)
++    for (idx = cstack->cs_idx; idx >= 0; --idx)
++	if (cstack->cs_flags[idx] & CSF_TRY)
++	    break;
++    if (cstack->cs_trylevel <= 0 || idx < 0)
+ 	eap->errmsg = _(e_finally);
+     else
+     {
+ 	if (!(cstack->cs_flags[cstack->cs_idx] & CSF_TRY))
+ 	{
+ 	    eap->errmsg = get_end_emsg(cstack);
+-	    for (idx = cstack->cs_idx - 1; idx > 0; --idx)
+-		if (cstack->cs_flags[idx] & CSF_TRY)
+-		    break;
+ 	    // Make this error pending, so that the commands in the following
+ 	    // finally clause can be executed.  This overrules also a pending
+ 	    // ":continue", ":break", ":return", or ":finish".
+ 	    pending = CSTP_ERROR;
+ 	}
+-	else
+-	    idx = cstack->cs_idx;
+ 
+ 	if (cstack->cs_flags[idx] & CSF_FINALLY)
+ 	{
+@@ -1906,7 +1904,10 @@ ex_endtry(exarg_T *eap)
+     void	*rettv = NULL;
+     cstack_T	*cstack = eap->cstack;
+ 
+-    if (cstack->cs_trylevel <= 0 || cstack->cs_idx < 0)
++    for (idx = cstack->cs_idx; idx >= 0; --idx)
++	if (cstack->cs_flags[idx] & CSF_TRY)
++	    break;
++    if (cstack->cs_trylevel <= 0 || idx < 0)
+ 	eap->errmsg = _(e_no_endtry);
+     else
+     {
+@@ -1928,10 +1929,6 @@ ex_endtry(exarg_T *eap)
+ 	{
+ 	    eap->errmsg = get_end_emsg(cstack);
+ 	    // Find the matching ":try" and report what's missing.
+-	    idx = cstack->cs_idx;
+-	    do
+-		--idx;
+-	    while (idx > 0 && !(cstack->cs_flags[idx] & CSF_TRY));
+ 	    rewind_conditionals(cstack, idx, CSF_WHILE | CSF_FOR,
+ 						       &cstack->cs_looplevel);
+ 	    skip = TRUE;
+diff --git a/src/testdir/test_trycatch.vim b/src/testdir/test_trycatch.vim
+index b5ad14c..fd0d730 100644
+--- a/src/testdir/test_trycatch.vim
++++ b/src/testdir/test_trycatch.vim
+@@ -3,6 +3,7 @@
+ 
+ source check.vim
+ source shared.vim
++source vim9.vim
+ 
+ "-------------------------------------------------------------------------------
+ " Test environment							    {{{1
+@@ -2008,6 +2009,27 @@ func Test_try_catch_errors()
+   call assert_fails('try | for i in range(5) | endif | endtry', 'E580:')
+   call assert_fails('try | while v:true | endtry', 'E170:')
+   call assert_fails('try | if v:true | endtry', 'E171:')
++
++  " this was using a negative index in cstack[]
++  let lines =<< trim END
++      try
++      for
++      if
++      endwhile
++      if
++      finally
++  END
++  call CheckScriptFailure(lines, 'E690:')
++
++  let lines =<< trim END
++      try
++      for
++      if
++      endwhile
++      if
++      endtry
++  END
++  call CheckScriptFailure(lines, 'E690:')
+ endfunc
+ 
+ " Test for verbose messages with :try :catch, and :finally                 {{{1

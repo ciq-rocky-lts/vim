@@ -1,0 +1,65 @@
+From 083692d598139228e101b8c521aaef7bcf256e9a Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 29 Jun 2022 21:16:58 +0100
+Subject: [PATCH] patch 9.0.0009: going past the end of a menu item with only modifier
+
+Problem:    Going past the end of a menu item with only modifier.
+Solution:   Check for NUL.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6 / LTS 9.2).
+CVE: CVE-2022-2257
+Upstream: 9.0.0009
+  (https://github.com/vim/vim/commit/083692d598139228e101b8c521aaef7bcf256e9a)
+Omitted src/version.c changes (downstream policy).
+Adaptation (9.0.0009): str2special() in 8.2.2637 has a different multi-byte
+  branch (a NUL after the modifier went through the "illegal byte" path and
+  advanced past the NUL). Added "*str != NUL" to the multi-byte condition so
+  NUL takes the single-byte path, where the upstream "str + (*str == NUL ? 0
+  : 1)" fix is applied. Upstream test passes; base build shows an invalid
+  read under valgrind, fixed build clean.
+---
+diff --git a/src/message.c b/src/message.c
+index 265c863..480153d 100644
+--- a/src/message.c
++++ b/src/message.c
+@@ -1780,7 +1780,7 @@ str2special(
+ 	    special = TRUE;
+     }
+ 
+-    if (has_mbyte && !IS_SPECIAL(c))
++    if (has_mbyte && !IS_SPECIAL(c) && *str != NUL)
+     {
+ 	int len = (*mb_ptr2len)(str);
+ 
+@@ -1797,7 +1797,8 @@ str2special(
+ 	*sp = str + len;
+     }
+     else
+-	*sp = str + 1;
++	// single-byte character, NUL or illegal byte
++	*sp = str + (*str == NUL ? 0 : 1);
+ 
+     // Make unprintable characters in <> form, also <M-Space> and <Tab>.
+     // Use <Space> only for lhs of a mapping.
+diff --git a/src/testdir/test_menu.vim b/src/testdir/test_menu.vim
+index 3df1560..dbc5984 100644
+--- a/src/testdir/test_menu.vim
++++ b/src/testdir/test_menu.vim
+@@ -525,4 +525,17 @@ func Test_tmenu()
+   tunmenu Test
+ endfunc
+ 
++func Test_only_modifier()
++  exe "tmenu a.b \x80\xfc0"
++  let exp =<< trim [TEXT]
++  --- Menus ---
++  500 a
++    500 b
++        t  - <T-2-^@>
++  [TEXT]
++  call assert_equal(exp, split(execute('tmenu'), "\n"))
++
++  tunmenu a.b
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab
