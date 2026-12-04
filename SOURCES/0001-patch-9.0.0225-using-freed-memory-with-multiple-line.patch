@@ -1,0 +1,213 @@
+From 91c7cbfe31bbef57d5fcf7d76989fc159f73ef15 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Thu, 18 Aug 2022 13:28:31 +0100
+Subject: [PATCH] patch 9.0.0225: using freed memory with multiple line breaks
+ in expression
+
+Problem:    Using freed memory with multiple line breaks in expression.
+Solution:   Free eval_tofree later.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-2889
+Upstream: 9.0.0225
+  (https://github.com/vim/vim/commit/91c7cbfe31bbef57d5fcf7d76989fc159f73ef15)
+Omitted src/version.c changes (downstream policy).
+Adaptation: 8.2.2637 has the same early frees of "evalarg->eval_tofree" in
+  eval_next_line() and skip_expr_concatenate() that 9.0.0225 defers, but not
+  the "eval_tofree_ga" growarray (added by 8.2.3560) or init_evalarg(); most
+  evalarg_T users clear it with CLEAR_FIELD(). So "eval_tofree_ga" is added
+  at the end of evalarg_T (EVALARG_EVALUATE initializer extended) and
+  free_eval_tofree_later() initializes it on first use; clear_evalarg()
+  frees the saved lines. As upstream, the "tofree1" workaround from 8.2.2364
+  in get_lambda_tv() is dropped. The upstream reproducer reaches the UAF via
+  deref_function_name() in eval_method() (added by 8.2.4123, not in
+  8.2.2637), so it does not trigger here; the same early free is reachable
+  in 8.2.2637 through ex_echo(): when an expression after the first spans
+  more lines and fails without its own error, the E15 message uses a
+  pointer into a freed continuation line.
+Tests: test_vim9_script.vim: upstream Test_lambda_split (v9. prefix
+  dropped; passes on base and patched) plus Test_split_expr_error_message
+  (fails on base: "E15: Invalid expression: " with freed text; passes
+  patched; valgrind: 4 invalid reads on base, none patched).
+---
+ src/eval.c                       | 29 ++++++++++++++++++++++++++---
+ src/globals.h                    |  2 +-
+ src/structs.h                    |  4 ++++
+ src/testdir/test_vim9_script.vim | 27 +++++++++++++++++++++++++++
+ src/userfunc.c                   | 15 ---------------
+ 5 files changed, 58 insertions(+), 19 deletions(-)
+
+diff --git a/src/eval.c b/src/eval.c
+index 9e78588..1999ed8 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -395,6 +395,28 @@ skip_expr(char_u **pp, evalarg_T *evalarg)
+     return eval1(pp, &rettv, evalarg);
+ }
+ 
++/*
++ * If "evalarg->eval_tofree" is not NULL free it later.
++ * Caller is expected to overwrite "evalarg->eval_tofree" next.
++ */
++    static void
++free_eval_tofree_later(evalarg_T *evalarg)
++{
++    garray_T	*gap = &evalarg->eval_tofree_ga;
++
++    if (evalarg->eval_tofree != NULL)
++    {
++	// "evalarg" is usually cleared with CLEAR_FIELD(), initialize the
++	// growarray when it is first used.
++	if (gap->ga_itemsize == 0)
++	    ga_init2(gap, sizeof(char_u *), 20);
++	if (ga_grow(gap, 1) == OK)
++	    ((char_u **)gap->ga_data)[gap->ga_len++] = evalarg->eval_tofree;
++	else
++	    vim_free(evalarg->eval_tofree);
++    }
++}
++
+ /*
+  * Skip over an expression at "*pp".
+  * If in Vim9 script and line breaks are encountered, the lines are
+@@ -462,8 +484,8 @@ skip_expr_concatenate(
+ 		// Do not free the first line, the caller can still use it.
+ 		*((char_u **)gap->ga_data) = NULL;
+ 		// Do not free the last line, "arg" points into it, free it
+-		// later.
+-		vim_free(evalarg->eval_tofree);
++		// later.  Also free "eval_tofree" later if needed.
++		free_eval_tofree_later(evalarg);
+ 		evalarg->eval_tofree =
+ 				    ((char_u **)gap->ga_data)[gap->ga_len - 1];
+ 		((char_u **)gap->ga_data)[gap->ga_len - 1] = NULL;
+@@ -2138,7 +2160,7 @@ eval_next_line(evalarg_T *evalarg)
+     }
+     else if (evalarg->eval_cookie != NULL)
+     {
+-	vim_free(evalarg->eval_tofree);
++	free_eval_tofree_later(evalarg);
+ 	evalarg->eval_tofree = line;
+     }
+     return skipwhite(line);
+@@ -2185,6 +2207,7 @@ clear_evalarg(evalarg_T *evalarg, exarg_T *eap)
+ 	    evalarg->eval_tofree = NULL;
+ 	}
+ 
++	ga_clear_strings(&evalarg->eval_tofree_ga);
+ 	VIM_CLEAR(evalarg->eval_tofree_cmdline);
+ 	VIM_CLEAR(evalarg->eval_tofree_lambda);
+     }
+diff --git a/src/globals.h b/src/globals.h
+index 94ec54b..280d7a0 100644
+--- a/src/globals.h
++++ b/src/globals.h
+@@ -1899,7 +1899,7 @@ EXTERN listitem_T range_list_item;
+ EXTERN evalarg_T EVALARG_EVALUATE
+ # ifdef DO_INIT
+ 	= {EVAL_EVALUATE, 0, NULL, NULL, NULL, {0, 0, 0, 0, NULL},
+-							      NULL, NULL, NULL}
++				      NULL, NULL, NULL, {0, 0, 0, 0, NULL}}
+ # endif
+ 	;
+ #endif
+diff --git a/src/structs.h b/src/structs.h
+index d6763ab..dd92333 100644
+--- a/src/structs.h
++++ b/src/structs.h
+@@ -1887,6 +1887,10 @@ typedef struct {
+ 
+     // pointer to the lines concatenated for a lambda.
+     char_u	*eval_tofree_lambda;
++
++    // previous values of "eval_tofree" that may still be in use, freed by
++    // clear_evalarg().  Initialized on first use.
++    garray_T	eval_tofree_ga;
+ } evalarg_T;
+ 
+ // Flags for expression evaluation.
+diff --git a/src/testdir/test_vim9_script.vim b/src/testdir/test_vim9_script.vim
+index 49ecbea..4f5d201 100644
+--- a/src/testdir/test_vim9_script.vim
++++ b/src/testdir/test_vim9_script.vim
+@@ -1918,6 +1918,33 @@ def Test_func_redefine_fails()
+   CheckScriptFailure(lines, 'E1073:')
+ enddef
+ 
++def Test_lambda_split()
++  # this was using freed memory, because of the split expression
++  var lines =<< trim END
++      vim9script
++      try
++      0
++      0->(0
++        ->a.0(
++        ->u
++  END
++  CheckScriptFailure(lines, 'E1050:')
++enddef
++
++def Test_split_expr_error_message()
++  # this was using freed memory: the error message pointed into a
++  # continuation line that was freed when the next line break was consumed
++  var lines =<< trim END
++      vim9script
++      g:split_dict = {k: 1}
++      echo [1,
++        2] g:split_dict.k +
++        g:split_dict.
++  END
++  CheckScriptFailure(lines, 'E15: Invalid expression: g:split_dict.k +')
++  unlet g:split_dict
++enddef
++
+ def Test_fixed_size_list()
+   # will be allocated as one piece of memory, check that changes work
+   var l = [1, 2, 3, 4]
+diff --git a/src/userfunc.c b/src/userfunc.c
+index a1e5c68..34fbbd5 100644
+--- a/src/userfunc.c
++++ b/src/userfunc.c
+@@ -1086,7 +1086,6 @@ get_lambda_tv(
+     char_u	*start, *end;
+     int		*old_eval_lavars = eval_lavars_used;
+     int		eval_lavars = FALSE;
+-    char_u	*tofree1 = NULL;
+     char_u	*tofree2 = NULL;
+     int		equal_arrow = **arg == '(';
+     int		white_error = FALSE;
+@@ -1165,12 +1164,6 @@ get_lambda_tv(
+     ret = skip_expr_concatenate(arg, &start, &end, evalarg);
+     if (ret == FAIL)
+ 	goto errret;
+-    if (evalarg != NULL)
+-    {
+-	// avoid that the expression gets freed when another line break follows
+-	tofree1 = evalarg->eval_tofree;
+-	evalarg->eval_tofree = NULL;
+-    }
+ 
+     if (!equal_arrow)
+     {
+@@ -1264,10 +1257,6 @@ get_lambda_tv(
+ 
+ theend:
+     eval_lavars_used = old_eval_lavars;
+-    if (evalarg != NULL && evalarg->eval_tofree == NULL)
+-	evalarg->eval_tofree = tofree1;
+-    else
+-	vim_free(tofree1);
+     vim_free(tofree2);
+     if (types_optional)
+ 	ga_clear_strings(&argtypes);
+@@ -1281,10 +1270,6 @@ errret:
+ 	ga_clear_strings(&argtypes);
+     vim_free(fp);
+     vim_free(pt);
+-    if (evalarg != NULL && evalarg->eval_tofree == NULL)
+-	evalarg->eval_tofree = tofree1;
+-    else
+-	vim_free(tofree1);
+     vim_free(tofree2);
+     eval_lavars_used = old_eval_lavars;
+     return FAIL;

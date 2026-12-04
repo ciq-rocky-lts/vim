@@ -27,7 +27,7 @@ Summary: The VIM editor
 URL:     http://www.vim.org/
 Name: vim
 Version: %{baseversion}.%{patchlevel}
-Release: 26.2%{?dist}.23
+Release: 26.3%{?dist}.23
 License: Vim and MIT
 Source0: ftp://ftp.vim.org/pub/vim/unix/vim-%{baseversion}-%{patchlevel}.tar.bz2
 Source1: virc
@@ -528,6 +528,8 @@ Patch10096: 0001-patch-9.1.1115-security-use-after-free-in-str_to_reg.patch
 Patch10097: 0001-patch-9.2.0078-security-stack-buffer-overflow-in-bui.patch
 # CIQ: CVE-2026-134832 (upstream 9.2.1352); see patch header for adaptation notes
 Patch10098: 0001-patch-9.2.1352-security-tagsecure-can-be-bypassed-by.patch
+# CIQ: CVE-2022-2889 (upstream 9.0.0225); see patch header for adaptation notes
+Patch10099: 0001-patch-9.0.0225-using-freed-memory-with-multiple-line.patch
 
 
 # gcc is no longer in buildroot by default
@@ -906,6 +908,7 @@ perl -pi -e "s,bin/nawk,bin/awk,g" runtime/tools/mve.awk
 %patch -P 10096 -p1 -b .ciq-cve-2025-26603
 %patch -P 10097 -p1 -b .ciq-cve-2026-28422
 %patch -P 10098 -p1 -b .ciq-cve-2026-134832
+%patch -P 10099 -p1 -b .ciq-cve-2022-2889
 
 
 %build
@@ -1459,6 +1462,10 @@ touch %{buildroot}/%{_datadir}/%{name}/vimfiles/doc/tags
 %endif
 
 %changelog
+* Fri Dec 04 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.3.23
+- Fix CVE-2022-2889 (use of freed memory with multiple line breaks in a
+  Vim9 expression; upstream 9.0.0225)
+
 * Thu Dec 03 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.2.23
 - Fix CVE-2021-3974, CVE-2022-0213, CVE-2022-0351, CVE-2022-1674,
   CVE-2022-1720, CVE-2022-1725, CVE-2022-2183, CVE-2022-2208,
