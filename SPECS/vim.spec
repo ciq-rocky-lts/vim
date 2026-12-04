@@ -27,7 +27,7 @@ Summary: The VIM editor
 URL:     http://www.vim.org/
 Name: vim
 Version: %{baseversion}.%{patchlevel}
-Release: 26.1%{?dist}.23
+Release: 26.2%{?dist}.23
 License: Vim and MIT
 Source0: ftp://ftp.vim.org/pub/vim/unix/vim-%{baseversion}-%{patchlevel}.tar.bz2
 Source1: virc
@@ -456,6 +456,78 @@ Patch10060: 0001-patch-9.2.0383-security-runtime-netrw-shell-injectio.patch
 Patch10061: 0001-patch-9.2.0435-security-backticks-in-path-may-cause-.patch
 # CIQ: CVE-2026-45130 (upstream 9.2.0450); see patch header for adaptation notes
 Patch10062: 0001-patch-9.2.0450-security-heap-buffer-overflow-in-spel.patch
+# CIQ: CVE-2021-3974 (upstream 8.2.3612); see patch header for adaptation notes
+Patch10063: 0001-patch-8.2.3612-using-freed-memory-with-regexp-using-.patch
+# CIQ: CVE-2022-0213 (upstream 8.2.4074); see patch header for adaptation notes
+Patch10064: 0001-patch-8.2.4074-going-over-the-end-of-NameBuff.patch
+# CIQ: CVE-2022-0351 (upstream 8.2.4206); see patch header for adaptation notes
+Patch10065: 0001-patch-8.2.4206-condition-with-many-causes-a-crash.patch
+# CIQ: CVE-2022-1674 (upstream 8.2.4938); see patch header for adaptation notes
+Patch10066: 0001-patch-8.2.4938-crash-when-matching-buffer-with-inval.patch
+# CIQ: CVE-2022-1720 (upstream 8.2.4956); see patch header for adaptation notes
+Patch10067: 0001-patch-8.2.4956-reading-past-end-of-line-with-gf-in-V.patch
+# CIQ: CVE-2022-1725 (upstream 8.2.4959); see patch header for adaptation notes
+Patch10068: 0001-patch-8.2.4959-using-NULL-regexp-program.patch
+# CIQ: CVE-2022-2183 (upstream 8.2.5151); see patch header for adaptation notes
+Patch10069: 0001-patch-8.2.5151-reading-beyond-the-end-of-the-line-wi.patch
+# CIQ: CVE-2022-2208 (upstream 8.2.5163); see patch header for adaptation notes
+Patch10070: 0001-patch-8.2.5163-crash-when-deleting-buffers-in-diff-m.patch
+# CIQ: CVE-2022-2845 (upstream 9.0.0218); see patch header for adaptation notes
+Patch10071: 0001-patch-9.0.0218-reading-before-the-start-of-the-line.patch
+# CIQ: CVE-2022-2923 (upstream 9.0.0240); see patch header for adaptation notes
+Patch10072: 0001-patch-9.0.0240-crash-when-using-mkspell-with-an-empt.patch
+# CIQ: CVE-2022-2980 (upstream 9.0.0259); see patch header for adaptation notes
+Patch10073: 0001-patch-9.0.0259-crash-with-mouse-click-when-not-initi.patch
+# CIQ: CVE-2022-3153 (upstream 9.0.0404); see patch header for adaptation notes
+Patch10074: 0001-patch-9.0.0404-crash-when-passing-invalid-arguments-.patch
+# CIQ: CVE-2022-4293 (upstream 9.0.0804); see patch header for adaptation notes
+Patch10075: 0001-patch-9.0.0804-crash-when-trying-to-divide-a-number-.patch
+# CIQ: CVE-2023-1170 (upstream 9.0.1376); see patch header for adaptation notes
+Patch10076: 0001-patch-9.0.1376-accessing-invalid-memory-with-put-in-.patch
+# CIQ: CVE-2023-1175 (upstream 9.0.1378); see patch header for adaptation notes
+Patch10077: 0001-patch-9.0.1378-illegal-memory-access-when-using-virt.patch
+# CIQ: CVE-2023-1264 (upstream 9.0.1392); see patch header for adaptation notes
+Patch10078: 0001-patch-9.0.1392-using-NULL-pointer-with-nested-open-c.patch
+# CIQ: CVE-2023-2609 (upstream 9.0.1531); see patch header for adaptation notes
+Patch10079: 0001-patch-9.0.1531-crash-when-register-contents-ends-up-.patch
+# CIQ: CVE-2023-2610 (upstream 9.0.1532); see patch header for adaptation notes
+Patch10080: 0001-patch-9.0.1532-crash-when-expanding-in-substitute-ca.patch
+# CIQ: CVE-2023-5344 (upstream 9.0.1969); see patch header for adaptation notes
+Patch10081: 0001-patch-9.0.1969-security-buffer-overflow-in-trunc_str.patch
+# CIQ: CVE-2023-5441 (upstream 9.0.1992); see patch header for adaptation notes
+Patch10082: 0001-patch-9.0.1992-security-segfault-in-exmode.patch
+# CIQ: CVE-2023-5535 (upstream 9.0.2010); see patch header for adaptation notes
+Patch10083: 0001-patch-9.0.2010-security-use-after-free-from-buf_cont.patch
+# CIQ: CVE-2023-46246 (upstream 9.0.2068); see patch header for adaptation notes
+Patch10084: 0001-patch-9.0.2068-security-overflow-in-history.patch
+# CIQ: CVE-2023-48233 (upstream 9.0.2108); see patch header for adaptation notes
+Patch10085: 0001-patch-9.0.2108-security-overflow-with-count-for-s-co.patch
+# CIQ: CVE-2023-48234 (upstream 9.0.2109); see patch header for adaptation notes
+Patch10086: 0001-patch-9.0.2109-security-overflow-in-nv_z_get_count.patch
+# CIQ: CVE-2023-48235 (upstream 9.0.2110); see patch header for adaptation notes
+Patch10087: 0001-patch-9.0.2110-security-overflow-in-ex-address-parsi.patch
+# CIQ: CVE-2023-48236 (upstream 9.0.2111); see patch header for adaptation notes
+Patch10088: 0001-patch-9.0.2111-security-overflow-in-get_number.patch
+# CIQ: CVE-2023-48237 (upstream 9.0.2112); see patch header for adaptation notes
+Patch10089: 0001-patch-9.0.2112-security-overflow-in-shift_line.patch
+# CIQ: CVE-2023-48706 (upstream 9.0.2121); see patch header for adaptation notes
+Patch10090: 0001-patch-9.0.2121-security-use-after-free-in-ex_substit.patch
+# CIQ: CVE-2024-43374 (upstream 9.1.0678); see patch header for adaptation notes
+Patch10091: 0001-patch-9.1.0678-security-use-after-free-in-alist_add.patch
+# CIQ: CVE-2024-43802 (upstream 9.1.0697); see patch header for adaptation notes
+Patch10092: 0001-patch-9.1.0697-security-heap-buffer-overflow-in-ins_.patch
+# CIQ: CVE-2024-47814 (upstream 9.1.0764); see patch header for adaptation notes
+Patch10093: 0001-patch-9.1.0764-security-use-after-free-when-closing-.patch
+# CIQ: CVE-2025-22134 (upstream 9.1.1003); see patch header for adaptation notes
+Patch10094: 0001-patch-9.1.1003-security-heap-buffer-overflow-with-vi.patch
+# CIQ: CVE-2025-24014 (upstream 9.1.1043); see patch header for adaptation notes
+Patch10095: 0001-patch-9.1.1043-security-segfault-in-win_line.patch
+# CIQ: CVE-2025-26603 (upstream 9.1.1115); see patch header for adaptation notes
+Patch10096: 0001-patch-9.1.1115-security-use-after-free-in-str_to_reg.patch
+# CIQ: CVE-2026-28422 (upstream 9.2.0078); see patch header for adaptation notes
+Patch10097: 0001-patch-9.2.0078-security-stack-buffer-overflow-in-bui.patch
+# CIQ: CVE-2026-134832 (upstream 9.2.1352); see patch header for adaptation notes
+Patch10098: 0001-patch-9.2.1352-security-tagsecure-can-be-bypassed-by.patch
 
 
 # gcc is no longer in buildroot by default
@@ -798,6 +870,42 @@ perl -pi -e "s,bin/nawk,bin/awk,g" runtime/tools/mve.awk
 %patch -P 10060 -p1 -b .ciq-cve-2026-42307
 %patch -P 10061 -p1 -b .ciq-cve-2026-44656
 %patch -P 10062 -p1 -b .ciq-cve-2026-45130
+%patch -P 10063 -p1 -b .ciq-cve-2021-3974
+%patch -P 10064 -p1 -b .ciq-cve-2022-0213
+%patch -P 10065 -p1 -b .ciq-cve-2022-0351
+%patch -P 10066 -p1 -b .ciq-cve-2022-1674
+%patch -P 10067 -p1 -b .ciq-cve-2022-1720
+%patch -P 10068 -p1 -b .ciq-cve-2022-1725
+%patch -P 10069 -p1 -b .ciq-cve-2022-2183
+%patch -P 10070 -p1 -b .ciq-cve-2022-2208
+%patch -P 10071 -p1 -b .ciq-cve-2022-2845
+%patch -P 10072 -p1 -b .ciq-cve-2022-2923
+%patch -P 10073 -p1 -b .ciq-cve-2022-2980
+%patch -P 10074 -p1 -b .ciq-cve-2022-3153
+%patch -P 10075 -p1 -b .ciq-cve-2022-4293
+%patch -P 10076 -p1 -b .ciq-cve-2023-1170
+%patch -P 10077 -p1 -b .ciq-cve-2023-1175
+%patch -P 10078 -p1 -b .ciq-cve-2023-1264
+%patch -P 10079 -p1 -b .ciq-cve-2023-2609
+%patch -P 10080 -p1 -b .ciq-cve-2023-2610
+%patch -P 10081 -p1 -b .ciq-cve-2023-5344
+%patch -P 10082 -p1 -b .ciq-cve-2023-5441
+%patch -P 10083 -p1 -b .ciq-cve-2023-5535
+%patch -P 10084 -p1 -b .ciq-cve-2023-46246
+%patch -P 10085 -p1 -b .ciq-cve-2023-48233
+%patch -P 10086 -p1 -b .ciq-cve-2023-48234
+%patch -P 10087 -p1 -b .ciq-cve-2023-48235
+%patch -P 10088 -p1 -b .ciq-cve-2023-48236
+%patch -P 10089 -p1 -b .ciq-cve-2023-48237
+%patch -P 10090 -p1 -b .ciq-cve-2023-48706
+%patch -P 10091 -p1 -b .ciq-cve-2024-43374
+%patch -P 10092 -p1 -b .ciq-cve-2024-43802
+%patch -P 10093 -p1 -b .ciq-cve-2024-47814
+%patch -P 10094 -p1 -b .ciq-cve-2025-22134
+%patch -P 10095 -p1 -b .ciq-cve-2025-24014
+%patch -P 10096 -p1 -b .ciq-cve-2025-26603
+%patch -P 10097 -p1 -b .ciq-cve-2026-28422
+%patch -P 10098 -p1 -b .ciq-cve-2026-134832
 
 
 %build
@@ -1351,6 +1459,22 @@ touch %{buildroot}/%{_datadir}/%{name}/vimfiles/doc/tags
 %endif
 
 %changelog
+* Thu Dec 03 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.2.23
+- Fix CVE-2021-3974, CVE-2022-0213, CVE-2022-0351, CVE-2022-1674,
+  CVE-2022-1720, CVE-2022-1725, CVE-2022-2183, CVE-2022-2208,
+  CVE-2022-2845, CVE-2022-2923, CVE-2022-2980, CVE-2022-3153,
+  CVE-2022-4293, CVE-2023-1170, CVE-2023-1175, CVE-2023-1264,
+  CVE-2023-2609, CVE-2023-2610, CVE-2023-5344, CVE-2023-5441,
+  CVE-2023-5535, CVE-2023-46246, CVE-2023-48233, CVE-2023-48234,
+  CVE-2023-48235, CVE-2023-48236, CVE-2023-48237, CVE-2023-48706,
+  CVE-2024-43374, CVE-2024-43802, CVE-2024-47814, CVE-2025-22134,
+  CVE-2025-24014, CVE-2025-26603, CVE-2026-28422, CVE-2026-134832
+- Tag file entries whose file name is a URL are now refused (E1576),
+  controlled by the new 'tagsecure' option (default on; cannot be set from
+  a modeline or the sandbox); set 'notagsecure' in a vimrc to allow them
+- Overflowing counts, line numbers and ranges now give E1510/E1247 instead
+  of wrapping; expressions nested deeper than 1000 levels give E1169
+
 * Thu Dec 03 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.1.23
 - Fix CVE-2021-3927, CVE-2021-3928, CVE-2021-3973, CVE-2021-4166,
   CVE-2021-4173, CVE-2021-4187, CVE-2022-1616, CVE-2022-1619,

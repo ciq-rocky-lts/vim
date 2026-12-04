@@ -1,0 +1,80 @@
+From 20d161ace307e28690229b68584f2d84556f8960 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Thu, 5 Oct 2023 22:08:30 +0200
+Subject: [PATCH] patch 9.0.1992: [security] segfault in exmode
+
+Problem:  segfault in exmode when redrawing
+Solution: skip gui_scroll when exmode_active
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-5441
+Upstream: 9.0.1992
+  (https://github.com/vim/vim/commit/20d161ace307e28690229b68584f2d84556f8960)
+Omitted src/version.c changes (downstream policy).
+Adaptation: gui.c gui_do_scroll(): returns FALSE when exmode_active, after
+  the window lookup, and a comment line is added to the header. Applies as
+  upstream (context only). FEAT_GUI only (gvim).
+Tests: Upstream test added: crash/crash_scrollbar and the 'crash 9' step in
+  Test_crash1 in test_crash.vim (that file was added by phase 1). It passes
+  on both base and patched, because the path needs a GUI build and this
+  build has no GUI (no gtk+-3.0 dev headers here). Compile check: 'gcc
+  -fsyntax-only -DHAVE_CONFIG_H -DFEAT_GUI gui.c' gives 0 errors, and gcc -E
+  shows the new check is compiled.
+---
+diff --git a/src/gui.c b/src/gui.c
+index 0265f7c964d8b3f1468f3f55dbe48c6a4e04a57d..d521a597e69054d4a65a8fe13470722a5f47e550 100644
+--- a/src/gui.c
++++ b/src/gui.c
+@@ -4391,6 +4391,7 @@ gui_do_scrollbar(
+  * Scroll a window according to the values set in the globals current_scrollbar
+  * and scrollbar_value.  Return TRUE if the cursor in the current window moved
+  * or FALSE otherwise.
++ * may eventually cause a redraw using updateWindow
+  */
+     int
+ gui_do_scroll(void)
+@@ -4410,6 +4411,9 @@ gui_do_scroll(void)
+     if (wp == NULL)
+ 	// Couldn't find window
+ 	return FALSE;
++    // don't redraw, LineOffset and similar are not valid!
++    if (exmode_active)
++	return FALSE;
+ 
+     /*
+      * Compute number of lines to scroll.  If zero, nothing to do.
+diff --git a/src/testdir/crash/crash_scrollbar b/src/testdir/crash/crash_scrollbar
+new file mode 100644
+index 0000000000000000000000000000000000000000..1de590522852ccc9c40d22fc04a3521c8253f626
+--- /dev/null
++++ b/src/testdir/crash/crash_scrollbar
+@@ -0,0 +1,2 @@
++" this goes to insert mode and presses key k_VerScrollbar which may cause a redraw in exmode, which used ot crash Vim
++norm o€ùX
+diff --git a/src/testdir/test_crash.vim b/src/testdir/test_crash.vim
+index ba053f086c219b08e79c53d98138df8891bb98db..4a47fd7668258263824631afc285a3c893d250b4 100644
+--- a/src/testdir/test_crash.vim
++++ b/src/testdir/test_crash.vim
+@@ -28,6 +28,12 @@ func Test_crash1()
+     \ '  || echo "crash 8: [OK]" >> X_crash1_result.txt' .. "\<cr>")
+   call TermWait(buf, 3000)
+ 
++  let file = 'crash/crash_scrollbar'
++  let args = printf(cmn_args, vim, file)
++  call term_sendkeys(buf, args ..
++    \ '  && echo "crash 9: [OK]" >> X_crash1_result.txt' .. "\<cr>")
++  call TermWait(buf, 1000)
++
+   " clean up
+   exe buf .. "bw!"
+ 
+@@ -36,6 +42,7 @@ func Test_crash1()
+   let expected = [
+       \ 'crash 5: [OK]',
+       \ 'crash 8: [OK]',
++      \ 'crash 9: [OK]',
+       \ ]
+ 
+   call assert_equal(expected, getline(1, '$'))

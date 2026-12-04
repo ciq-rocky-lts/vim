@@ -1,0 +1,114 @@
+From 0a6e57b09bc8c76691b367a5babfb79b31b770e8 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Thu, 15 Aug 2024 22:15:28 +0200
+Subject: [PATCH] patch 9.1.0678: [security]: use-after-free in alist_add()
+
+Problem:  [security]: use-after-free in alist_add()
+          (SuyueGuo)
+Solution: Lock the current window, so that the reference to
+          the argument list remains valid.
+
+This fixes CVE-2024-43374
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2024-43374
+Upstream: 9.1.0678
+  (https://github.com/vim/vim/commit/0a6e57b09bc8c76691b367a5babfb79b31b770e8)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Minimal backport without upstream's w_closing -> w_locked rename
+  and the win_locked() helper: in 8.2.2637 w_closing has the same meaning
+  and is already checked in do_buffer, ex_buffer_all, close_windows,
+  win_close and win_close_othertab. Set curwin->w_closing TRUE/FALSE around
+  buflist_add() in alist_add() and alist_add_list() (arglist.c), next to the
+  existing arglist_locked, and added the 'May trigger Buf* autocommands'
+  comment. Upstream's '%argdelete' at the end of Test_argv applied as is.
+Tests: Test_crash_arglist_uaf added to test_arglist.vim unchanged. Base:
+  FAILS (E1156 from the BufAdd :bw, the use-after-free path); patched:
+  test_arglist passes (22 tests).
+---
+diff --git a/src/arglist.c b/src/arglist.c
+index 52aaa26d7307e2e02f79f37dd3732238f248bb29..792f7caa9ddef6ac26bc34414b5d4ef55207ae81 100644
+--- a/src/arglist.c
++++ b/src/arglist.c
+@@ -184,6 +184,8 @@ alist_set(
+ /*
+  * Add file "fname" to argument list "al".
+  * "fname" must have been allocated and "al" must have been checked for room.
++ *
++ * May trigger Buf* autocommands
+  */
+     void
+ alist_add(
+@@ -196,6 +198,7 @@ alist_add(
+     if (check_arglist_locked() == FAIL)
+ 	return;
+     arglist_locked = TRUE;
++    curwin->w_closing = TRUE;
+ 
+ #ifdef BACKSLASH_IN_FILENAME
+     slash_adjust(fname);
+@@ -207,6 +210,7 @@ alist_add(
+     ++al->al_ga.ga_len;
+ 
+     arglist_locked = FALSE;
++    curwin->w_closing = FALSE;
+ }
+ 
+ #if defined(BACKSLASH_IN_FILENAME) || defined(PROTO)
+@@ -365,6 +369,7 @@ alist_add_list(
+ 	    mch_memmove(&(ARGLIST[after + count]), &(ARGLIST[after]),
+ 				       (ARGCOUNT - after) * sizeof(aentry_T));
+ 	arglist_locked = TRUE;
++	curwin->w_closing = TRUE;
+ 	for (i = 0; i < count; ++i)
+ 	{
+ 	    int flags = BLN_LISTED | (will_edit ? BLN_CURBUF : 0);
+@@ -373,6 +378,7 @@ alist_add_list(
+ 	    ARGLIST[after + i].ae_fnum = buflist_add(files[i], flags);
+ 	}
+ 	arglist_locked = FALSE;
++	curwin->w_closing = FALSE;
+ 	ALIST(curwin)->al_ga.ga_len += count;
+ 	if (old_argcount > 0 && curwin->w_arg_idx >= after)
+ 	    curwin->w_arg_idx += count;
+diff --git a/src/testdir/test_arglist.vim b/src/testdir/test_arglist.vim
+index 8766d7dc9ae3a7c418e568892562d285f1afea43..6d09587ffabfbe17c80708d34796dfa699dcb6ed 100644
+--- a/src/testdir/test_arglist.vim
++++ b/src/testdir/test_arglist.vim
+@@ -357,6 +357,7 @@ func Test_argv()
+   call assert_equal('', argv(1, 100))
+   call assert_equal([], argv(-1, 100))
+   call assert_equal('', argv(10, -1))
++  %argdelete
+ endfunc
+ 
+ " Test for the :argedit command
+@@ -581,4 +582,26 @@ func Test_clear_arglist_in_all()
+   au! *
+ endfunc
+ 
++" Test for deleting buffer when creating an arglist. This was accessing freed
++" memory
++func Test_crash_arglist_uaf()
++  "%argdelete
++  new one
++  au BufAdd XUAFlocal :bw
++  "call assert_fails(':arglocal XUAFlocal', 'E163:')
++  arglocal XUAFlocal
++  au! BufAdd
++  bw! XUAFlocal
++
++  au BufAdd XUAFlocal2 :bw
++  new two
++  new three
++  arglocal
++  argadd XUAFlocal2 Xfoobar
++  bw! XUAFlocal2
++  bw! two
++
++  au! BufAdd
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

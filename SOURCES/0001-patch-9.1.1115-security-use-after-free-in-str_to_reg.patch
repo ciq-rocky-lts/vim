@@ -1,0 +1,77 @@
+From c0f0e2380e5954f4a52a131bf6b8499838ad1dae Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Sun, 16 Feb 2025 16:06:38 +0100
+Subject: [PATCH] patch 9.1.1115: [security]: use-after-free in str_to_reg()
+
+Problem:  [security]: use-after-free in str_to_reg()
+          (fizz-is-on-the-way)
+Solution: when redirecting the :display command, check that one
+          does not output to the register being displayed
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-63p5-mwg2-787v
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2025-26603
+Upstream: 9.1.1115
+  (https://github.com/vim/vim/commit/c0f0e2380e5954f4a52a131bf6b8499838ad1dae)
+Omitted src/version.c changes (downstream policy).
+Adaptation: register.c ex_display() (FEAT_EVAL block): skip condition now
+  covers :redir to @", @* and @+ and both y_previous and register 0, as
+  upstream. In 8.2.2637 ':redir @*'/'@+' is only accepted with +clipboard
+  (valid_yank_reg), so the UAF is reachable only in clipboard builds
+  (gvim/vim-X11).
+Tests: Test_register_redir_display added to test_registers.vim with an extra
+  'CheckFeature clipboard' (without +clipboard ':redir @+' is E475 here).
+  Local build is -clipboard (no X11/GTK headers on host), so the test is
+  SKIPPED: not verified on base/patched. Note:
+  Test_recording_status_in_ex_line fails in this harness on both base and
+  patched, before and without this change (pre-existing/environmental).
+---
+diff --git a/src/register.c b/src/register.c
+index 37f5c771ca2afe0d0e6ce5ccbda6b23d3c574e1b..1adaee7f9fa5442004af7ecde15fce12aa6b5b73 100644
+--- a/src/register.c
++++ b/src/register.c
+@@ -2320,7 +2320,8 @@ ex_display(exarg_T *eap)
+ 
+ #ifdef FEAT_EVAL
+ 	if (name == MB_TOLOWER(redir_reg)
+-		|| (redir_reg == '"' && yb == y_previous))
++		|| (vim_strchr((char_u *)"\"*+", redir_reg) != NULL &&
++		    (yb == y_previous || yb == &y_regs[0])))
+ 	    continue;	    // do not list register being written to, the
+ 			    // pointer can be freed
+ #endif
+diff --git a/src/testdir/test_registers.vim b/src/testdir/test_registers.vim
+index 6c29733b8169cb17aa4595a79e7ec557e5eee4cb..bc230359ab48e2991a4f1e1e9ce1d464b39fbcff 100644
+--- a/src/testdir/test_registers.vim
++++ b/src/testdir/test_registers.vim
+@@ -737,4 +737,26 @@ func Test_zero_y_append()
+   call delete('XTest_zero_y_append')
+ endfunc
+ 
++" This caused use-after-free
++func Test_register_redir_display()
++  " ':redir @+' needs the clipboard feature in this version
++  CheckFeature clipboard
++  " don't touch the clipboard, so only perform this, when the clipboard is not working
++  if has("clipboard_working")
++    throw "Skipped: skip touching the clipboard register!"
++  endif
++  let @"=''
++  redir @+>
++  disp +"
++  redir END
++  call assert_equal("\nType Name Content", getreg('+'))
++  let a = [getreg('1'), getregtype('1')]
++  let @1='register 1'
++  redir @+
++  disp 1
++  redir END
++  call assert_equal("register 1", getreg('1'))
++  call setreg(1, a[0], a[1])
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

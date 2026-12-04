@@ -1,0 +1,55 @@
+From cdef1cefa2a440911c727558562f83ed9b00e16b Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Thu, 20 Oct 2022 14:17:18 +0100
+Subject: [PATCH] patch 9.0.0804: crash when trying to divide a number by -1
+
+Problem:    Crash when trying to divice the largest negative number by -1.
+Solution:   Handle this case specifically.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-4293
+Upstream: 9.0.0804
+  (https://github.com/vim/vim/commit/cdef1cefa2a440911c727558562f83ed9b00e16b)
+Omitted src/version.c changes (downstream policy).
+Adaptation: num_divide() exists in eval.c in 8.2.2637 and is used by eval,
+  compound assignment and Vim9 compile/execute; the VARNUM_MIN / -1 case is
+  added as upstream. The comment-typo hunk is not taken (that comment
+  differs in 8.2.2637).
+Tests: Test_divide_by_zero added to test_expr.vim as upstream. the unpatched
+  build crashes (SIGFPE: 'Test caused Vim to exit'); patched passes (31
+  tests). test_vimscript passes.
+---
+diff --git a/src/eval.c b/src/eval.c
+index c3d6d0aed386772c16dbf7f3f9bde0ed3270e99e..9e7858824d50225173548fe9b48bd7fcd047111a 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -79,6 +79,12 @@ num_divide(varnumber_T n1, varnumber_T n2, int *failed)
+ 	else
+ 	    result = VARNUM_MAX;
+     }
++    else if (n1 == VARNUM_MIN && n2 == -1)
++    {
++	// specific case: trying to do VARNUM_MIN / -1 results in a positive
++	// number that doesn't fit in varnumber_T and causes an FPE
++	result = VARNUM_MAX;
++    }
+     else
+ 	result = n1 / n2;
+ 
+diff --git a/src/testdir/test_expr.vim b/src/testdir/test_expr.vim
+index dde6e77ba789c4dfa4ba9ba674e4da272c8f964a..ec1c050404a76d32ad15f72e854db134006396ad 100644
+--- a/src/testdir/test_expr.vim
++++ b/src/testdir/test_expr.vim
+@@ -541,6 +541,12 @@ func Test_eval_after_if()
+   call assert_equal('b', s:val)
+ endfunc
+ 
++func Test_divide_by_zero()
++  " only tests that this doesn't crash, the result is not important
++  echo 0 / 0
++  echo 0 / 0 / -1
++endfunc
++
+ " Test for command-line completion of expressions
+ func Test_expr_completion()
+   CheckFeature cmdline_compl

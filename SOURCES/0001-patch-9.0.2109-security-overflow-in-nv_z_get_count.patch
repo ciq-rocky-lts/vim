@@ -1,0 +1,61 @@
+From 58f9befca1fa172068effad7f2ea5a9d6a7b0cca Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Tue, 14 Nov 2023 21:02:30 +0100
+Subject: [PATCH] patch 9.0.2109: [security]: overflow in nv_z_get_count
+
+Problem:  [security]: overflow in nv_z_get_count
+Solution: break out, if count is too large
+
+When getting the count for a normal z command, it may overflow for large
+counts given. So verify, that we can safely store the result in a long.
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-48234
+Upstream: 9.0.2109
+  (https://github.com/vim/vim/commit/58f9befca1fa172068effad7f2ea5a9d6a7b0cca)
+Omitted src/version.c changes (downstream policy).
+Adaptation: 8.2.2637 has no nv_z_get_count(): the 'z{count}' loop is inline
+  in nv_zet() (normal.c). The 'n > LONG_MAX / 10' check is added there; it
+  does clearopbeep() and break, which leaves the loop to the same OP_NOP
+  return as upstream. The CVE-2023-48236 commit later changes this check to
+  vim_append_digit_long() (9.0.2114), as upstream did.
+Tests: Test_normal34_zet_large added to test_normal.vim as upstream. Passes
+  patched. Also passes on the unpatched build: the signed overflow is UB but
+  does not crash, so it is only a smoke test. Test_normal11_showcmd failed
+  once on base only (screen timing, unrelated).
+---
+diff --git a/src/normal.c b/src/normal.c
+index 1f9a59b16ef3e46b51f255bbeeb0a2601958ce52..da5491d28fef59182016eb24eeaa75a535360e58 100644
+--- a/src/normal.c
++++ b/src/normal.c
+@@ -2804,7 +2804,14 @@ nv_zet(cmdarg_T *cap)
+ 	    if (nchar == K_DEL || nchar == K_KDEL)
+ 		n /= 10;
+ 	    else if (VIM_ISDIGIT(nchar))
++	    {
++		if (n > LONG_MAX / 10)
++		{
++		    clearopbeep(cap->oap);
++		    break;
++		}
+ 		n = n * 10 + (nchar - '0');
++	    }
+ 	    else if (nchar == CAR)
+ 	    {
+ #ifdef FEAT_GUI
+diff --git a/src/testdir/test_normal.vim b/src/testdir/test_normal.vim
+index b1f752d511cabe264830770e8df72a6c20f1f05c..095c4d1df8f63df0edd4b36a5977366bd77fe326 100644
+--- a/src/testdir/test_normal.vim
++++ b/src/testdir/test_normal.vim
+@@ -3340,4 +3340,9 @@ func Test_normal_percent_jump()
+   close!
+ endfunc
+ 
++func Test_normal34_zet_large()
++  " shouldn't cause overflow
++  norm! z9765405999999999999
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

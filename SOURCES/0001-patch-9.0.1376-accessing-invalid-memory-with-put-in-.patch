@@ -1,0 +1,75 @@
+From 1c73b65229c25e3c1fd8824ba958f7cc4d604f9c Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Fri, 3 Mar 2023 21:11:52 +0000
+Subject: [PATCH] patch 9.0.1376: accessing invalid memory with put in Visual
+ block mode
+
+Problem:    Accessing invalid memory with put in Visual block mode.
+Solution:   Adjust the cursor column if needed.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-1170
+Upstream: 9.0.1376
+  (https://github.com/vim/vim/commit/1c73b65229c25e3c1fd8824ba958f7cc4d604f9c)
+Omitted src/version.c changes (downstream policy).
+Adaptation: register.c do_put(): 'spaces' -> 'spaces > 0' for block trailing
+  spaces; the cursor-after-NUL adjustment before 'end:' is wrapped in its
+  own block for the 'len' declaration, and uses the global ve_flags
+  (8.2.2637 has no cur_ve_flags/get_ve_flags()).
+Tests: Test_put_visual_block_mode added to test_put.vim verbatim. Passes
+  patched and on the unpatched build; POC (with and without 'spell') clean
+  under valgrind on both (ASAN-only upstream report; no libasan on this
+  host).
+---
+diff --git a/src/register.c b/src/register.c
+index 6ba4e896d86d5d770f56d597d4ad59e35a377c4c..44cec5b463e5de9453898ff3f64bd775eb483c36 100644
+--- a/src/register.c
++++ b/src/register.c
+@@ -1871,7 +1871,7 @@ do_put(
+ 		ptr += yanklen;
+ 
+ 		// insert block's trailing spaces only if there's text behind
+-		if ((j < count - 1 || !shortline) && spaces)
++		if ((j < count - 1 || !shortline) && spaces > 0)
+ 		{
+ 		    vim_memset(ptr, ' ', (size_t)spaces);
+ 		    ptr += spaces;
+@@ -2183,6 +2183,18 @@ error:
+     msgmore(nr_lines);
+     curwin->w_set_curswant = TRUE;
+ 
++    // Make sure the cursor is not after the NUL.
++    {
++	int len = (int)STRLEN(ml_get_curline());
++
++	if (curwin->w_cursor.col > len)
++	{
++	    if (ve_flags == VE_ALL)
++		curwin->w_cursor.coladd = curwin->w_cursor.col - len;
++	    curwin->w_cursor.col = len;
++	}
++    }
++
+ end:
+     if (cmdmod.cmod_flags & CMOD_LOCKMARKS)
+     {
+diff --git a/src/testdir/test_put.vim b/src/testdir/test_put.vim
+index f0372172418d080d01bd6ec1c90cab7ae8b23ce8..0540c19f8d3d95a8add73ac26c2dcf664f65f0f2 100644
+--- a/src/testdir/test_put.vim
++++ b/src/testdir/test_put.vim
+@@ -131,4 +131,15 @@ func Test_put_above_first_line()
+   bwipe!
+ endfunc
+ 
++func Test_put_visual_block_mode()
++  enew
++  exe "norm 0R\<CR>\<C-C>V"
++  sil exe "norm \<C-V>c	\<MiddleDrag>"
++  set ve=all
++  sil norm vz=p
++
++  bwipe!
++  set ve=
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

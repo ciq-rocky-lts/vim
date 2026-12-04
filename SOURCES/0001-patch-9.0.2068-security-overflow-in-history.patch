@@ -1,0 +1,101 @@
+From 9198c1f2b1ddecde22af918541e0de2a32f0f45a Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Thu, 26 Oct 2023 21:29:32 +0200
+Subject: [PATCH] patch 9.0.2068: [security] overflow in :history
+
+Problem:  [security] overflow in :history
+Solution: Check that value fits into int
+
+The get_list_range() function, used to parse numbers for the :history
+and :clist command internally uses long variables to store the numbers.
+However function arguments are integer pointers, which can then
+overflow.
+
+Check that the return value from the vim_str2nr() function is not larger
+than INT_MAX and if yes, bail out with an error. I guess nobody uses a
+cmdline/clist history that needs so many entries... (famous last words).
+
+It is only a moderate vulnerability, so impact should be low.
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-q22m-h7m2-9mgm
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-46246
+Upstream: 9.0.2068
+  (https://github.com/vim/vim/commit/9198c1f2b1ddecde22af918541e0de2a32f0f45a)
+Omitted src/version.c changes (downstream policy).
+Adaptation: cmdhist.c exists in 8.2.2637. ex_history() uses e_trailing_arg
+  (E488 with %s) where upstream has e_trailing_characters_str, and otherwise
+  gives e_val_too_large (E1510, added to errors.h in the CVE-2023-48233
+  commit). The get_list_range() overflow checks in ex_getln.c apply as
+  upstream. get_list_range() is also used by :clist (quickfix.c), which now
+  fails on the same overflow, as upstream does.
+Tests: Test_history_max_val added to test_history.vim as upstream. Fails on
+  the unpatched build ('command did not fail: :history 2147483648'), passes
+  patched. test_quickfix passes (124 tests).
+---
+diff --git a/src/cmdhist.c b/src/cmdhist.c
+index 1e7ae3403470106311553f86e08d973224a62672..1d08d2e87d986e6003744dc6e2fc93682f8fd95d 100644
+--- a/src/cmdhist.c
++++ b/src/cmdhist.c
+@@ -717,7 +717,10 @@ ex_history(exarg_T *eap)
+ 	end = arg;
+     if (!get_list_range(&end, &hisidx1, &hisidx2) || *end != NUL)
+     {
+-	semsg(_(e_trailing_arg), end);
++	if (*end != NUL)
++	    semsg(_(e_trailing_arg), end);
++	else
++	    semsg(_(e_val_too_large), arg);
+ 	return;
+     }
+ 
+diff --git a/src/ex_getln.c b/src/ex_getln.c
+index ee0c271432f296fc923abc8c05cd4117ff755cac..523c8f1128349826f27ca834cb6c39408c3dd81e 100644
+--- a/src/ex_getln.c
++++ b/src/ex_getln.c
+@@ -4127,6 +4127,10 @@ get_list_range(char_u **str, int *num1, int *num2)
+     {
+ 	vim_str2nr(*str, NULL, &len, 0, &num, NULL, 0, FALSE);
+ 	*str += len;
++	// overflow
++	if (num > INT_MAX)
++	    return FAIL;
++
+ 	*num1 = (int)num;
+ 	first = TRUE;
+     }
+@@ -4137,8 +4141,12 @@ get_list_range(char_u **str, int *num1, int *num2)
+ 	vim_str2nr(*str, NULL, &len, 0, &num, NULL, 0, FALSE);
+ 	if (len > 0)
+ 	{
+-	    *num2 = (int)num;
+ 	    *str = skipwhite(*str + len);
++	    // overflow
++	    if (num > INT_MAX)
++		return FAIL;
++
++	    *num2 = (int)num;
+ 	}
+ 	else if (!first)		// no number given at all
+ 	    return FAIL;
+diff --git a/src/testdir/test_history.vim b/src/testdir/test_history.vim
+index 1bea78d5a8e0a4989560982321cd2f2eb6f94acc..54066396e581cb0462365cf0704d19974597da81 100644
+--- a/src/testdir/test_history.vim
++++ b/src/testdir/test_history.vim
+@@ -233,4 +233,12 @@ func Test_history_crypt_key()
+   set key& bs& ts&
+ endfunc
+ 
++" The following used to overflow and causing an use-after-free
++func Test_history_max_val()
++
++  set history=10
++  call assert_fails(':history 2147483648', 'E1510:')
++  set history&
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

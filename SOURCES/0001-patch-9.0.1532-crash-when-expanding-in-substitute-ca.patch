@@ -1,0 +1,112 @@
+From ab9a2d884b3a4abe319606ea95a5a6d6b01cd73a Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Tue, 9 May 2023 21:15:30 +0100
+Subject: [PATCH] patch 9.0.1532: crash when expanding "~" in substitute causes
+ very long text
+
+Problem:    Crash when expanding "~" in substitute causes very long text.
+Solution:   Limit the text length to MAXCOL.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-2610
+Upstream: 9.0.1532
+  (https://github.com/vim/vim/commit/ab9a2d884b3a4abe319606ea95a5a6d6b01cd73a)
+Omitted src/version.c changes (downstream policy).
+Adaptation: regexp.c regtilde(): int lengths -> size_t
+  prefixlen/prevsublen/newsublen (declared at function start, C89 style),
+  MAXCOL limit with emsg(_(e_resulting_text_too_long)); E1240
+  e_resulting_text_too_long already exists unguarded in errors.h at this
+  version.
+Tests: Test_substitute_tilde_too_long added to test_substitute.vim verbatim
+  (assert_fails list form supported). the unpatched build: 'Test caused Vim
+  to exit' (crash). Patched: passes (~72 s). Rest of test_substitute passes
+  patched. Note: pre-existing phase-1 Test_recursive_expr_substitute
+  (XexprSubst RunVim child) hangs in this pty harness on BOTH base and
+  patched (also seen in other workers' runs); runs were done with
+  TEST_FILTER excluding it.
+---
+diff --git a/src/regexp.c b/src/regexp.c
+index bbafba225cf5ad2adcfb0e965d6adddaad271c25..26a0beb454bc59b3b1a4e96248bd5f480802109d 100644
+--- a/src/regexp.c
++++ b/src/regexp.c
+@@ -1756,8 +1756,9 @@ regtilde(char_u *source, int magic)
+     char_u	*newsub = source;
+     char_u	*tmpsub;
+     char_u	*p;
+-    int		len;
+-    int		prevlen;
++    size_t	prefixlen;
++    size_t	prevsublen;
++    size_t	newsublen;
+ 
+     for (p = newsub; *p; ++p)
+     {
+@@ -1766,24 +1767,35 @@ regtilde(char_u *source, int magic)
+ 	    if (reg_prev_sub != NULL)
+ 	    {
+ 		// length = len(newsub) - 1 + len(prev_sub) + 1
+-		prevlen = (int)STRLEN(reg_prev_sub);
+-		tmpsub = alloc(STRLEN(newsub) + prevlen);
++		// Avoid making the text longer than MAXCOL, it will cause
++		// trouble at some point.
++		prevsublen = STRLEN(reg_prev_sub);
++		newsublen = STRLEN(newsub);
++		if (prevsublen > MAXCOL || newsublen > MAXCOL
++					    || newsublen + prevsublen > MAXCOL)
++		{
++		    emsg(_(e_resulting_text_too_long));
++		    break;
++		}
++
++		tmpsub = alloc(newsublen + prevsublen);
+ 		if (tmpsub != NULL)
+ 		{
+ 		    // copy prefix
+-		    len = (int)(p - newsub);	// not including ~
+-		    mch_memmove(tmpsub, newsub, (size_t)len);
++		    prefixlen = p - newsub;	// not including ~
++		    mch_memmove(tmpsub, newsub, prefixlen);
+ 		    // interpret tilde
+-		    mch_memmove(tmpsub + len, reg_prev_sub, (size_t)prevlen);
++		    mch_memmove(tmpsub + prefixlen, reg_prev_sub,
++							       prevsublen);
+ 		    // copy postfix
+ 		    if (!magic)
+ 			++p;			// back off backslash
+-		    STRCPY(tmpsub + len + prevlen, p + 1);
++		    STRCPY(tmpsub + prefixlen + prevsublen, p + 1);
+ 
+-		    if (newsub != source)	// already allocated newsub
++		    if (newsub != source)	// allocated newsub before
+ 			vim_free(newsub);
+ 		    newsub = tmpsub;
+-		    p = newsub + len + prevlen;
++		    p = newsub + prefixlen + prevsublen;
+ 		}
+ 	    }
+ 	    else if (magic)
+diff --git a/src/testdir/test_substitute.vim b/src/testdir/test_substitute.vim
+index cb9fd95fd2b6a027f3deb256326431accbd65815..fbbfd392ac64671a32083725bd6967b942c7bd5e 100644
+--- a/src/testdir/test_substitute.vim
++++ b/src/testdir/test_substitute.vim
+@@ -1011,6 +1011,20 @@ func Test_sub_expr_goto_other_file()
+   call delete('Xfileone')
+ endfunc
+ 
++" Check handling expanding "~" resulting in extremely long text.
++func Test_substitute_tilde_too_long()
++  enew!
++
++  s/.*/ixxx
++  s//~~~~~~~~~AAAAAAA@(
++
++  " Either fails with "out of memory" or "text too long".
++  " This can take a long time.
++  call assert_fails('sil! norm &&&&&&&&&', ['E1240:\|E342:'])
++
++  bwipe!
++endfunc
++
+ func Test_recursive_expr_substitute()
+   " this was reading invalid memory
+   let lines =<< trim END

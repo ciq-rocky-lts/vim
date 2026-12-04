@@ -1,0 +1,68 @@
+From e98c88c44c308edaea5994b8ad4363e65030968c Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Tue, 16 Aug 2022 14:51:53 +0100
+Subject: [PATCH] patch 9.0.0218: reading before the start of the line
+
+Problem:    Reading before the start of the line.
+Solution:   When displaying "$" check the column is not negative.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-2845
+Upstream: 9.0.0218
+  (https://github.com/vim/vim/commit/e98c88c44c308edaea5994b8ad4363e65030968c)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Direct: display_dollar(colnr_T col_arg) clamps a negative column
+  to 0 (edit.c + proto/edit.pro).
+Tests: 8.2.2637 has no test_cmdwin.vim; upstream Test_cmdwin_virtual_edit
+  added to test_cmdline.vim with 'CheckFeature cmdwin'. gdb confirms the
+  test's key sequence reaches display_dollar(col=-1) on the unpatched build.
+  No ASAN: the 1-byte under-read stays inside the memline block, so base
+  passes too (valgrind is silent); patched passes. test_cmdline
+  Test_complete_tab fails identically on base (pre-existing).
+---
+diff --git a/src/edit.c b/src/edit.c
+index 465527513624283de5d1458d745f895d314c1fd5..ec79f2a16938a03a067a370c0d9b8b0aac6b3fcb 100644
+--- a/src/edit.c
++++ b/src/edit.c
+@@ -1728,8 +1728,9 @@ edit_unputchar(void)
+  * Only works when cursor is in the line that changes.
+  */
+     void
+-display_dollar(colnr_T col)
++display_dollar(colnr_T col_arg)
+ {
++    colnr_T col = col_arg < 0 ? 0 : col_arg;
+     colnr_T save_col;
+ 
+     if (!redrawing())
+diff --git a/src/proto/edit.pro b/src/proto/edit.pro
+index d1b34c36d86d7129665a86ceebff12aceea2d39e..5d7eb8a43771bc152e5c454f5f6ba82fc9a2f737 100644
+--- a/src/proto/edit.pro
++++ b/src/proto/edit.pro
+@@ -6,7 +6,7 @@ int decodeModifyOtherKeys(int c);
+ void edit_putchar(int c, int highlight);
+ void set_insstart(linenr_T lnum, int col);
+ void edit_unputchar(void);
+-void display_dollar(colnr_T col);
++void display_dollar(colnr_T col_arg);
+ void undisplay_dollar(void);
+ void truncate_spaces(char_u *line);
+ void backspace_until_column(int col);
+diff --git a/src/testdir/test_cmdline.vim b/src/testdir/test_cmdline.vim
+index 6ebc2c0b06e419edf89d40a3f982ba1e9b14b20c..6bfa77aa05de9c59823ad7da3cdc89f1e10e0de7 100644
+--- a/src/testdir/test_cmdline.vim
++++ b/src/testdir/test_cmdline.vim
+@@ -1818,4 +1818,13 @@ func Test_multibyte_expression()
+   call delete('XmultiScript')
+ endfunc
+ 
++func Test_cmdwin_virtual_edit()
++  CheckFeature cmdwin
++  enew!
++  set ve=all cpo+=$
++  silent normal q/s
++
++  set ve= cpo-=$
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

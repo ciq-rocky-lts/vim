@@ -1,0 +1,161 @@
+From c9a1e257f1630a0866447e53a564f7ff96a80ead Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Sat, 11 Jan 2025 15:25:00 +0100
+Subject: [PATCH] patch 9.1.1003: [security]: heap-buffer-overflow with visual
+ mode
+
+Problem:  [security]: heap-buffer-overflow with visual mode when
+          using :all, causing Vim trying to access beyond end-of-line
+          (gandalf)
+Solution: Reset visual mode on :all, validate position in gchar_pos()
+          and charwise_block_prep()
+
+This fixes CVE-2025-22134
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-5rgf-26wj-48v8
+
+Co-authored-by: zeertzjq <zeertzjq@outlook.com>
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2025-22134
+Upstream: 9.1.1003
+  (https://github.com/vim/vim/commit/c9a1e257f1630a0866447e53a564f7ff96a80ead)
+Omitted src/version.c changes (downstream policy).
+Adaptation: arglist.c do_arg_all(): reset_VIsual_and_resel() before closing
+  windows. misc1.c gchar_pos(): no ml_get_len() at this version, length via
+  STRLEN(ml_get(lnum)); return NUL when col > len. charwise_block_prep()
+  does not exist yet: its logic is inline in register.c op_yank() MCHAR
+  case, where plen = STRLEN(p) and bd.textstart = startcol <= plen ? p +
+  startcol : p. Upstream's close! -> bw! changes applied to the four
+  existing test_visual tests.
+Tests: Test_visual_pos_buffer_heap_overflow added to test_visual.vim
+  verbatim; test_visual and test_arglist pass patched; base passes in
+  harness. valgrind cannot see the over-read (lands inside the memline
+  block), but the POC shows the state: before '[P' the unpatched build is
+  still in Visual mode ('v') with VIsual from the other buffer at line 1 col
+  7 while that line is empty; patched is in Normal mode.
+---
+diff --git a/src/arglist.c b/src/arglist.c
+index 792f7caa9ddef6ac26bc34414b5d4ef55207ae81..4da2e5c3043be931661534f41e82b819e363b711 100644
+--- a/src/arglist.c
++++ b/src/arglist.c
+@@ -958,6 +958,10 @@ do_arg_all(
+     need_mouse_correct = TRUE;
+ # endif
+ 
++    // Stop Visual mode, the cursor and "VIsual" may very well be invalid after
++    // switching to another buffer.
++    reset_VIsual_and_resel();
++
+     // Try closing all windows that are not in the argument list.
+     // Also close windows that are not full width;
+     // When 'hidden' or "forceit" set the buffer becomes hidden.
+diff --git a/src/misc1.c b/src/misc1.c
+index 388ec89a511eaac4d13a5c5dbcb4ccefcb741956..8faee7e3c37dc549b66d44d4017da017426f7873 100644
+--- a/src/misc1.c
++++ b/src/misc1.c
+@@ -514,11 +514,15 @@ plines_m_win(win_T *wp, linenr_T first, linenr_T last)
+ gchar_pos(pos_T *pos)
+ {
+     char_u	*ptr;
++    int		ptrlen;
+ 
+     // When searching columns is sometimes put at the end of a line.
+     if (pos->col == MAXCOL)
+ 	return NUL;
++    ptrlen = (int)STRLEN(ml_get(pos->lnum));
+     ptr = ml_get_pos(pos);
++    if (pos->col > ptrlen)
++	return NUL;
+     if (has_mbyte)
+ 	return (*mb_ptr2char)(ptr);
+     return (int)*ptr;
+diff --git a/src/register.c b/src/register.c
+index 94b51158ef02dbd4812264b6eb99ef73195aabf4..37f5c771ca2afe0d0e6ce5ccbda6b23d3c574e1b 100644
+--- a/src/register.c
++++ b/src/register.c
+@@ -1223,8 +1223,10 @@ op_yank(oparg_T *oap, int deleting, int mess)
+ 		    colnr_T startcol = 0, endcol = MAXCOL;
+ 		    int is_oneChar = FALSE;
+ 		    colnr_T cs, ce;
++		    int	    plen;
+ 
+ 		    p = ml_get(lnum);
++		    plen = (int)STRLEN(p);
+ 		    bd.startspaces = 0;
+ 		    bd.endspaces = 0;
+ 
+@@ -1283,7 +1285,7 @@ op_yank(oparg_T *oap, int deleting, int mess)
+ 			bd.textlen = 0;
+ 		    else
+ 			bd.textlen = endcol - startcol + oap->inclusive;
+-		    bd.textstart = p + startcol;
++		    bd.textstart = startcol <= plen ? p + startcol : p;
+ 		    if (yank_copy_line(&bd, y_idx) == FAIL)
+ 			goto fail;
+ 		    break;
+diff --git a/src/testdir/test_visual.vim b/src/testdir/test_visual.vim
+index 99606c9279a06db100ac27517c7eb87bc06cc892..97c945d44826e569095c0b311aa0f170c1b1473e 100644
+--- a/src/testdir/test_visual.vim
++++ b/src/testdir/test_visual.vim
+@@ -454,7 +454,7 @@ func Test_Visual_Block()
+ 	      \ "\t{",
+ 	      \ "\t}"], getline(1, '$'))
+ 
+-  close!
++  bw!
+ endfunc
+ 
+ " Test for 'p'ut in visual block mode
+@@ -882,7 +882,7 @@ func Test_star_register()
+ 
+   delmarks < >
+   call assert_fails('*yank', 'E20:')
+-  close!
++  bw!
+ endfunc
+ 
+ " Test for changing text in visual mode with 'exclusive' selection
+@@ -898,7 +898,7 @@ func Test_exclusive_selection()
+   call assert_equal('l      one', getline(1))
+   set virtualedit&
+   set selection&
+-  close!
++  bw!
+ endfunc
+ 
+ " Test for starting linewise visual with a count.
+@@ -955,7 +955,7 @@ func Test_visual_inner_block()
+   8,9d
+   call cursor(5, 1)
+   call assert_beeps('normal ViBiB')
+-  close!
++  bw!
+ endfunc
+ 
+ func Test_visual_put_in_block()
+@@ -1062,4 +1062,22 @@ func Test_heap_buffer_overflow()
+   set updatecount&
+ endfunc
+ 
++" the following caused a Heap-Overflow, because Vim was accessing outside of a
++" line end
++func Test_visual_pos_buffer_heap_overflow()
++  set virtualedit=all
++  args Xa Xb
++  all
++  call setline(1, ['', '', ''])
++  call cursor(3, 1)
++  wincmd w
++  call setline(1, 'foobar')
++  normal! $lv0
++  all
++  call setreg('"', 'baz')
++  normal! [P
++  set virtualedit=
++  bw! Xa Xb
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

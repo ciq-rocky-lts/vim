@@ -1,0 +1,59 @@
+From 64066b9acd9f8cffdf4840f797748f938a13f2d6 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 17 Nov 2021 18:22:56 +0000
+Subject: [PATCH] patch 8.2.3612: using freed memory with regexp using a mark
+
+Problem:    Using freed memory with regexp using a mark.
+Solution:   Get the line again after getting the mark position.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2021-3974
+Upstream: 8.2.3612
+  (https://github.com/vim/vim/commit/64066b9acd9f8cffdf4840f797748f938a13f2d6)
+Omitted src/version.c changes (downstream policy).
+Adaptation: regexp_nfa.c nfa_regmatch() NFA_MARK/NFA_MARK_GT/NFA_MARK_LT:
+  save column and re-fetch rex.line/rex.input after getmark_buf() when
+  REG_MULTI, as upstream; comment-only regexp.c hunk included. The
+  backtracking-engine counterpart (8.2.3618, RE_MARK) and its extended
+  Test_using_mark_position (covers both engines) are already in the tree, so
+  no test added.
+Tests: Existing Test_using_mark_position in test_regexp_latin.vim (from
+  8.2.3618) already covers the upstream test; test_regexp_latin passes
+  patched. Standalone POC (new; norm O0; s/\%')) under valgrind: the
+  unpatched build 1 Invalid read in nfa_regmatch (regexp_nfa.c:5670),
+  patched clean.
+---
+diff --git a/src/regexp.c b/src/regexp.c
+index 999a2f1acd63cfd3ddefc9bd30f0fafd9a05a57d..bbafba225cf5ad2adcfb0e965d6adddaad271c25 100644
+--- a/src/regexp.c
++++ b/src/regexp.c
+@@ -1132,7 +1132,7 @@ typedef struct {
+     // The current match-position is stord in these variables:
+     linenr_T	lnum;		// line number, relative to first line
+     char_u	*line;		// start of current line
+-    char_u	*input;		// current input, points into "regline"
++    char_u	*input;		// current input, points into "line"
+ 
+     int	need_clear_subexpr;	// subexpressions still need to be cleared
+ #ifdef FEAT_SYN_HL
+diff --git a/src/regexp_nfa.c b/src/regexp_nfa.c
+index 46604bdd5f56c4ebfdc89761de34d41f7ed3327d..dca45c76308fe33afd60b6ffb1c43b7ca32254f2 100644
+--- a/src/regexp_nfa.c
++++ b/src/regexp_nfa.c
+@@ -6649,8 +6649,16 @@ nfa_regmatch(
+ 	    case NFA_MARK_GT:
+ 	    case NFA_MARK_LT:
+ 	      {
++		size_t	col = rex.input - rex.line;
+ 		pos_T	*pos = getmark_buf(rex.reg_buf, t->state->val, FALSE);
+ 
++		// Line may have been freed, get it again.
++		if (REG_MULTI)
++		{
++		    rex.line = reg_getline(rex.lnum);
++		    rex.input = rex.line + col;
++		}
++
+ 		// Compare the mark position to the match position.
+ 		result = (pos != NULL		     // mark doesn't exist
+ 			&& pos->lnum > 0    // mark isn't set in reg_buf

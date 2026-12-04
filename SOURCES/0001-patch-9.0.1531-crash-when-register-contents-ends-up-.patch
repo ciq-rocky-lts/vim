@@ -1,0 +1,61 @@
+From d1ae8366aff286d41e7f5bc513cc0a1af5130aad Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Tue, 9 May 2023 17:09:30 +0100
+Subject: [PATCH] patch 9.0.1531: crash when register contents ends up being
+ invalid
+
+Problem:    Crash when register contents ends up being invalid.
+Solution:   Check "y_array" is not NULL.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-2609
+Upstream: 9.0.1531
+  (https://github.com/vim/vim/commit/d1ae8366aff286d41e7f5bc513cc0a1af5130aad)
+Omitted src/version.c changes (downstream policy).
+Adaptation: register.c get_register(): add 'y_current->y_array == NULL' to
+  the y_size == 0 check, as upstream (identical code at this version).
+Tests: Test_zero_y_append added to test_registers.vim; writefile() 'D' flag
+  not supported in 8.2.2637, replaced by an explicit delete(). Passes
+  patched and on the unpatched build; standalone POC clean under valgrind on
+  both (upstream crash path not reproducible here, fix is defensive).
+---
+diff --git a/src/register.c b/src/register.c
+index 64fbffddf135651a7b98c5b84f90c968dd0a96c2..94b51158ef02dbd4812264b6eb99ef73195aabf4 100644
+--- a/src/register.c
++++ b/src/register.c
+@@ -289,7 +289,7 @@ get_register(
+ 	if (copy)
+ 	{
+ 	    // If we run out of memory some or all of the lines are empty.
+-	    if (reg->y_size == 0)
++	    if (reg->y_size == 0 || y_current->y_array == NULL)
+ 		reg->y_array = NULL;
+ 	    else
+ 		reg->y_array = ALLOC_MULT(char_u *, reg->y_size);
+diff --git a/src/testdir/test_registers.vim b/src/testdir/test_registers.vim
+index c10af294669ef8930f818e2e4141dc07c92f0933..6c29733b8169cb17aa4595a79e7ec557e5eee4cb 100644
+--- a/src/testdir/test_registers.vim
++++ b/src/testdir/test_registers.vim
+@@ -719,4 +719,22 @@ func Test_record_in_insert_mode()
+   bwipe!
+ endfunc
+ 
++" This was causing a crash because y_append was ending up being NULL
++func Test_zero_y_append()
++  " Run in a separate Vim instance because changing 'encoding' may cause
++  " trouble for later tests.
++  let lines =<< trim END
++      d
++      silent ?n
++      next <sfile>
++      so
++      sil! norm 0VPSP
++      set enc=latin1
++       
++  END
++  call writefile(lines, 'XTest_zero_y_append')
++  call RunVim([], [], '-u NONE -i NONE -e -s -S XTest_zero_y_append -c qa\!')
++  call delete('XTest_zero_y_append')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

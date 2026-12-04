@@ -1,0 +1,80 @@
+From cd38bb4d83c942c4bad596835c6766cbf32e5195 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sun, 26 Jun 2022 14:04:07 +0100
+Subject: [PATCH] patch 8.2.5163: crash when deleting buffers in diff mode
+
+Problem:    Crash when deleting buffers in diff mode.
+Solution:   Recompute diffs later.  Skip window without a valid buffer.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-2208
+Upstream: 8.2.5163
+  (https://github.com/vim/vim/commit/cd38bb4d83c942c4bad596835c6766cbf32e5195)
+Omitted src/version.c changes (downstream policy).
+Adaptation: 8.2.2637 already has need_diff_redraw (globals.h) and the
+  update_screen() and fold.c checks for it, so the patch applies as
+  upstream. diff_buf_delete() now sets need_diff_redraw +
+  redraw_later(VALID) instead of calling diff_redraw(), and diff_redraw()
+  skips windows whose w_buffer is not buf_valid(). Only the
+  diff_buf_delete() call site is changed, as upstream.
+Tests: Test_diff_only added to test_diffmode.vim with one 8.2.2637
+  adaptation. 8.2.2637's empty location-list window is nomodifiable and does
+  not inherit 'diff', so upstream's 'norm o' throws E21 and cascades into 10
+  failures; 'setlocal modifiable diff' is added after lopen. Passes on base
+  and patched (41 tests); test_quickfix passes. The upstream script and a
+  variant under valgrind show 0 errors on both, so no crash was reproduced.
+  The vulnerable code (immediate diff_redraw() from diff_buf_delete() with
+  no buf_valid() check) is present in base.
+---
+diff --git a/src/diff.c b/src/diff.c
+index ff1739076d99ea09de786c0fd365edbb0254946d..ce0b890f900ed3d6a0d1b07d9cdcbd8bb8c1595e 100644
+--- a/src/diff.c
++++ b/src/diff.c
+@@ -111,7 +111,12 @@ diff_buf_delete(buf_T *buf)
+ 	    tp->tp_diffbuf[i] = NULL;
+ 	    tp->tp_diff_invalid = TRUE;
+ 	    if (tp == curtab)
+-		diff_redraw(TRUE);
++	    {
++		// don't redraw right away, more might change or buffer state
++		// is invalid right now
++		need_diff_redraw = TRUE;
++		redraw_later(VALID);
++	    }
+ 	}
+     }
+ }
+@@ -659,7 +664,8 @@ diff_redraw(
+ 
+     need_diff_redraw = FALSE;
+     FOR_ALL_WINDOWS(wp)
+-	if (wp->w_p_diff)
++	// when closing windows or wiping buffers skip invalid window
++	if (wp->w_p_diff && buf_valid(wp->w_buffer))
+ 	{
+ 	    redraw_win_later(wp, SOME_VALID);
+ #ifdef FEAT_FOLDING
+diff --git a/src/testdir/test_diffmode.vim b/src/testdir/test_diffmode.vim
+index d09d741498aa45c7bba523d97314b4aefb7718d2..f94b8d0343ecc2ecdbb1a33f7e8633812518fe1d 100644
+--- a/src/testdir/test_diffmode.vim
++++ b/src/testdir/test_diffmode.vim
+@@ -1196,4 +1196,19 @@ func Test_diff_filler_cursorcolumn()
+   call delete('Xtest_diff_cuc')
+ endfunc
+ 
++" This was trying to update diffs for a buffer being closed
++func Test_diff_only()
++  silent! lfile
++  set diff
++  lopen
++  " 8.2.2637: the empty location list window is not modifiable and does not
++  " inherit 'diff'
++  setlocal modifiable diff
++  norm o
++  silent! norm o
++
++  set nodiff
++  %bwipe!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

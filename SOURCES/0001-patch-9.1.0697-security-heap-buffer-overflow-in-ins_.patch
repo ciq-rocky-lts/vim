@@ -1,0 +1,57 @@
+From 322ba9108612bead5eb7731ccb66763dec69ef1b Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Sun, 25 Aug 2024 21:33:03 +0200
+Subject: [PATCH] patch 9.1.0697: [security]: heap-buffer-overflow in
+ ins_typebuf
+
+Problem:  heap-buffer-overflow in ins_typebuf
+          (SuyueGuo)
+Solution: When flushing the typeahead buffer, validate that there
+          is enough space left
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-4ghr-c62x-cqfh
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2024-43802
+Upstream: 9.1.0697
+  (https://github.com/vim/vim/commit/322ba9108612bead5eb7731ccb66763dec69ef1b)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Applied as is to the FLUSH_MINIMAL branch of flush_buffers() in
+  getchar.c.
+Tests: Upstream's test only runs a binary fuzzer POC (crash/heap_overflow3)
+  from test_crash.vim; not included because the file is binary (cannot be
+  carried in a plain %patch) and the test does not fail without ASAN. Manual
+  run of that POC under valgrind: the unpatched build 2 'Invalid write of
+  size 1' in ins_typebuf (getchar.c:1001 memmove and :1080) via ex_normal;
+  patched build clean. test_mapping, test_ex_mode pass; test_normal's
+  Test_normal11_showcmd fails identically on base (pre-existing).
+---
+diff --git a/src/getchar.c b/src/getchar.c
+index 848fe6c4b43aedf87e77e9694c91210b968936ed..0ee5c79f909af257bf2ab554341c4d6c3125d6d0 100644
+--- a/src/getchar.c
++++ b/src/getchar.c
+@@ -418,9 +418,18 @@ flush_buffers(flush_buffers_T flush_typeahead)
+ 
+     if (flush_typeahead == FLUSH_MINIMAL)
+     {
+-	// remove mapped characters at the start only
+-	typebuf.tb_off += typebuf.tb_maplen;
+-	typebuf.tb_len -= typebuf.tb_maplen;
++	// remove mapped characters at the start only,
++	// but only when enough space left in typebuf
++	if (typebuf.tb_off + typebuf.tb_maplen >= typebuf.tb_buflen)
++	{
++	    typebuf.tb_off = MAXMAPLEN;
++	    typebuf.tb_len = 0;
++	}
++	else
++	{
++	    typebuf.tb_off += typebuf.tb_maplen;
++	    typebuf.tb_len -= typebuf.tb_maplen;
++	}
+ #if defined(FEAT_CLIENTSERVER) || defined(FEAT_EVAL)
+ 	if (typebuf.tb_len == 0)
+ 	    typebuf_was_filled = FALSE;

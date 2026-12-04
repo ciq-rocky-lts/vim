@@ -1,0 +1,120 @@
+From 6bf131888a3d1de62bbfa8a7ea03c0ddccfd496e Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Tue, 14 Nov 2023 22:42:59 +0100
+Subject: [PATCH] patch 9.0.2112: [security]: overflow in shift_line
+
+Problem:  [security]: overflow in shift_line
+Solution: allow a max indent of INT_MAX
+
+[security]: overflow in shift_line
+
+When shifting lines in operator pending mode and using a very large
+value, we may overflow the size of integer. Fix this by using a long
+variable, testing if the result would be larger than INT_MAX and if so,
+indent by INT_MAX value.
+
+Special case: We cannot use long here, since on 32bit architectures (or
+on Windows?), it typically cannot take larger values than a plain int,
+so we have to use long long count, decide whether the resulting
+multiplication of the shiftwidth value * amount is larger than INT_MAX
+and if so, we will store INT_MAX as possible larges value in the long
+long count variable.
+
+Then we can safely cast it back to int when calling the functions to set
+the indent (set_indent() or change_indent()). So this should be safe.
+
+Add a test that when using a huge value in operator pending mode for
+shifting, we will shift by INT_MAX
+
+closes: #13535
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-48237
+Upstream: 9.0.2112
+  (https://github.com/vim/vim/commit/6bf131888a3d1de62bbfa8a7ea03c0ddccfd496e),
+  9.0.2113
+  (https://github.com/vim/vim/commit/22a97fc241361aa91bda84e5344d5b7c0cda3e81)
+Omitted src/version.c changes (downstream policy).
+Adaptation: ops.c shift_line(): count is long long, long long
+  multiplications in round and vi branches, final clamp to INT_MAX, (int)
+  casts at change_indent()/set_indent(); i.e. 9.0.2112 with its Coverity
+  follow-up 9.0.2113 folded in (2113 replaces 2112's else-branch check with
+  the common clamp). Code otherwise identical at this version.
+Tests: Test_indent_overflow_count added to test_indent.vim verbatim. the
+  unpatched build: FAILS (Expected 2147483647 but got 0); patched: passes.
+  test_shift passes.
+---
+diff --git a/src/ops.c b/src/ops.c
+index 761f23f3fac10ab20ef4f5f34d4ee83091541e6b..73e869fdd796642bedc0d64d83d9dcd0ae4a07f0 100644
+--- a/src/ops.c
++++ b/src/ops.c
+@@ -226,11 +226,11 @@ shift_line(
+     int	amount,
+     int call_changed_bytes)	// call changed_bytes()
+ {
+-    int		count;
++    long long	count;
+     int		i, j;
+     int		sw_val = (int)get_sw_value_indent(curbuf);
+ 
+-    count = get_indent();	// get current indent
++    count = (long long)get_indent();	// get current indent
+ 
+     if (round)			// round off indent
+     {
+@@ -246,25 +246,28 @@ shift_line(
+ 	}
+ 	else
+ 	    i += amount;
+-	count = i * sw_val;
++	count = (long long)i * (long long)sw_val;
+     }
+     else		// original vi indent
+     {
+ 	if (left)
+ 	{
+-	    count -= sw_val * amount;
++	    count -= (long long)sw_val * (long long)amount;
+ 	    if (count < 0)
+ 		count = 0;
+ 	}
+ 	else
+-	    count += sw_val * amount;
++	    count += (long long)sw_val * (long long)amount;
+     }
+ 
++    if (count > INT_MAX)
++	count = INT_MAX;
++
+     // Set new indent
+     if (State & VREPLACE_FLAG)
+-	change_indent(INDENT_SET, count, FALSE, NUL, call_changed_bytes);
++	change_indent(INDENT_SET, (int)count, FALSE, NUL, call_changed_bytes);
+     else
+-	(void)set_indent(count, call_changed_bytes ? SIN_CHANGED : 0);
++	(void)set_indent((int)count, call_changed_bytes ? SIN_CHANGED : 0);
+ }
+ 
+ /*
+diff --git a/src/testdir/test_indent.vim b/src/testdir/test_indent.vim
+index bddef461d45af7ab147f3cea2066afc15ede15b4..b83b86ee39ac705943fc077eefbf26a2514a2218 100644
+--- a/src/testdir/test_indent.vim
++++ b/src/testdir/test_indent.vim
+@@ -152,4 +152,15 @@ func Test_modeline_indent_expr()
+   call delete('Xfile.txt')
+ endfunc
+ 
++" Test for indenting with large amount, causes overflow
++func Test_indent_overflow_count()
++  new
++  setl sw=8
++  call setline(1, "abc")
++  norm! V2147483647>
++  " indents by INT_MAX
++  call assert_equal(2147483647, indent(1))
++  close!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

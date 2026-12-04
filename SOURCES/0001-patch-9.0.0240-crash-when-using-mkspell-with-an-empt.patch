@@ -1,0 +1,61 @@
+From 6669de1b235843968e88844ca6d3c8dec4b01a9e Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sun, 21 Aug 2022 20:33:47 +0100
+Subject: [PATCH] patch 9.0.0240: crash when using ":mkspell" with an empty
+ .dic file
+
+Problem:    Crash when using ":mkspell" with an empty .dic file.
+Solution:   Check for an empty word tree.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-2923
+Upstream: 9.0.0240
+  (https://github.com/vim/vim/commit/6669de1b235843968e88844ca6d3c8dec4b01a9e)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Applied as is to spellfile.c:sug_filltree(): return FAIL when
+  sl_fbyts/sl_fidxs are NULL.
+Tests: Test_mkspell_empty_dic added to test_spellfile.vim unchanged. Base:
+  'Test caused Vim to exit'; direct 'mkspell! XtestEmpty.spl XtestEmpty'
+  segfaults the unpatched build (rc 139), patched rc 0; test_spellfile
+  passes (13 tests). test_spell Test_spellreall fails identically on base
+  (pre-existing).
+---
+diff --git a/src/spellfile.c b/src/spellfile.c
+index ca0c120591b818891da7d3db6dd8589f381d26c0..ab2256dcc9b39d234c9a88c4f5d23703809a10fc 100644
+--- a/src/spellfile.c
++++ b/src/spellfile.c
+@@ -5596,10 +5596,12 @@ sug_filltree(spellinfo_T *spin, slang_T *slang)
+ 
+     /*
+      * Go through the whole case-folded tree, soundfold each word and put it
+-     * in the trie.
++     * in the trie.  Bail out if the tree is empty.
+      */
+     byts = slang->sl_fbyts;
+     idxs = slang->sl_fidxs;
++    if (byts == NULL || idxs == NULL)
++	return FAIL;
+ 
+     arridx[0] = 0;
+     curi[0] = 1;
+diff --git a/src/testdir/test_spellfile.vim b/src/testdir/test_spellfile.vim
+index f19fffc4f858e6d1258a9bedbf14d66e9cac3398..fe0b460e4a9cbe9cb91145c20715e515bbdd51bf 100644
+--- a/src/testdir/test_spellfile.vim
++++ b/src/testdir/test_spellfile.vim
+@@ -959,4 +959,16 @@ func Test_soundfold_overflow()
+   endtry
+ endfunc
+ 
++" this was using a NULL pointer
++func Test_mkspell_empty_dic()
++  call writefile(['1'], 'XtestEmpty.dic')
++  call writefile(['SOFOFROM abcd', 'SOFOTO ABCD', 'SAL CIA X'], 'XtestEmpty.aff')
++  mkspell! XtestEmpty.spl XtestEmpty
++
++  call delete('XtestEmpty.dic')
++  call delete('XtestEmpty.aff')
++  call delete('XtestEmpty.spl')
++endfunc
++
++
+ " vim: shiftwidth=2 sts=2 expandtab
