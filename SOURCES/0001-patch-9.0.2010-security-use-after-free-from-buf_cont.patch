@@ -1,0 +1,105 @@
+From 41e6f7d6ba67b61d911f9b1d76325cd79224753d Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Wed, 11 Oct 2023 21:08:13 +0200
+Subject: [PATCH] patch 9.0.2010: [security] use-after-free from
+ buf_contents_changed()
+
+Problem:  [security] use-after-free from buf_contents_changed()
+Solution: block autocommands
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-5535
+Upstream: 9.0.2010
+  (https://github.com/vim/vim/commit/41e6f7d6ba67b61d911f9b1d76325cd79224753d)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Applies directly: block_autocmds() before
+  ml_open()/readfile(READ_NEW|READ_DUMMY) in buf_contents_changed(),
+  unblock_autocmds() after wiping the dummy buffer (no failure return in
+  between).
+Tests: Upstream's test_crash.vim POC (crash/editing_arg_idx_POC_1) does not
+  trigger on 8.2.2637 (no crash, no valgrind errors on the unpatched build),
+  so it is not included. Added Test_contents_changed_no_autocmd to
+  test_autocmd.vim (same as LTS 8.6): file rewritten with same size and
+  newer mtime, FileChangedShell handler, :checktime, assert no
+  BufReadPre/BufReadPost fired for the dummy buffer. Base: FAILS (['', '',
+  'FCS']); patched: passes; test_filechanged passes.
+---
+diff --git a/src/buffer.c b/src/buffer.c
+index ed182d56a0f299cfe3bfe133073b10d2f60d0b04..2a8aee6c9c794313d99542167a89b725298ef0dc 100644
+--- a/src/buffer.c
++++ b/src/buffer.c
+@@ -5763,6 +5763,9 @@ buf_contents_changed(buf_T *buf)
+     // set curwin/curbuf to buf and save a few things
+     aucmd_prepbuf(&aco, newbuf);
+ 
++    // We don't want to trigger autocommands now, they may have nasty
++    // side-effects like wiping buffers
++    block_autocmds();
+     if (ml_open(curbuf) == OK
+ 	    && readfile(buf->b_ffname, buf->b_fname,
+ 				  (linenr_T)0, (linenr_T)0, (linenr_T)MAXLNUM,
+@@ -5788,6 +5791,8 @@ buf_contents_changed(buf_T *buf)
+     if (curbuf != newbuf)	// safety check
+ 	wipe_buffer(newbuf, FALSE);
+ 
++    unblock_autocmds();
++
+     return differ;
+ }
+ 
+diff --git a/src/testdir/test_autocmd.vim b/src/testdir/test_autocmd.vim
+index 33855e5d11514c2a0ffc25f48139913b395e2ac6..3fdbe8796e6ea7517ad064a2fd6dd8544d29a534 100644
+--- a/src/testdir/test_autocmd.vim
++++ b/src/testdir/test_autocmd.vim
+@@ -2840,4 +2840,49 @@ func Test_autocmd_vimgrep()
+ endfunc
+ 
+ 
++" This was using freed memory
++func Test_autocmd_BufWinLeave_with_vsp()
++  new
++  let fname = 'XXXBufWinLeaveUAF.txt'
++  let dummy = 'XXXDummy.txt'
++  call writefile([], fname)
++  call writefile([], dummy)
++  exe "e " fname
++  vsp
++  augroup testing
++    exe "au BufWinLeave " .. fname .. " :e " dummy .. "| vsp " .. fname
++  augroup END
++  bw
++  au! testing
++  augroup! testing
++  exe "bw! " .. dummy
++  call assert_false(bufexists(dummy))
++  call delete(fname)
++  call delete(dummy)
++endfunc
++
++" Checking whether the file contents changed must not trigger autocommands
++" for the dummy buffer, they could wipe out buffers.
++" (equivalent of the 9.0.2010 test_crash.vim POC)
++func Test_contents_changed_no_autocmd()
++  call writefile(['one'], 'Xchanged')
++  edit Xchanged
++  let g:events = []
++  augroup testing
++    au BufReadPre,BufReadPost * call add(g:events, expand('<amatch>'))
++    au FileChangedShell * call add(g:events, 'FCS') | let v:fcs_choice = ''
++  augroup END
++  " same size, different contents and a newer timestamp
++  sleep 2
++  call writefile(['two'], 'Xchanged')
++  checktime
++  call assert_equal(['FCS'], g:events)
++
++  au! testing
++  augroup! testing
++  bwipe!
++  unlet g:events
++  call delete('Xchanged')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

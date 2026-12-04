@@ -1,0 +1,49 @@
+From 9d1bed5eccdbb46a26b8a484f5e9163c40e63919 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Mon, 20 Jan 2025 22:55:57 +0100
+Subject: [PATCH] patch 9.1.1043: [security]: segfault in win_line()
+
+Problem:  [security]: segfault in win_line()
+          (fizz-is-on-the-way)
+Solution: Check that ScreenLines is not NULL
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-j3g9-wg22-v955
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2025-24014
+Upstream: 9.1.1043
+  (https://github.com/vim/vim/commit/9d1bed5eccdbb46a26b8a484f5e9163c40e63919)
+Omitted src/version.c changes (downstream policy).
+Adaptation: gui.c gui_do_scroll(): updateWindow() condition now requires
+  ScreenLines != NULL. Applied as upstream (8.2.2637 uses VALID, not
+  UPD_VALID, in untouched context).
+Tests: no test: GUI-only (gvim/vim-X11); upstream test is an addition to
+  Test_crash1_3 (absent here) with a binary crash file and only exercises
+  GUI builds. No GTK/X11 headers on this host to build gvim; gcc
+  -fsyntax-only -DFEAT_GUI on patched gui.c: 0 errors. Non-GUI build OK.
+---
+diff --git a/src/gui.c b/src/gui.c
+index d521a597e69054d4a65a8fe13470722a5f47e550..734b16d15c660fcc79b23397b9cc06b07d9f7f5d 100644
+--- a/src/gui.c
++++ b/src/gui.c
+@@ -4465,13 +4465,15 @@ gui_do_scroll(void)
+     /*
+      * Don't call updateWindow() when nothing has changed (it will overwrite
+      * the status line!).
++     *
++     * Check for ScreenLines, because in ex-mode, we don't have a valid display.
+      */
+-    if (old_topline != wp->w_topline
++    if (ScreenLines != NULL && (old_topline != wp->w_topline
+ 	    || wp->w_redr_type != 0
+ #ifdef FEAT_DIFF
+ 	    || old_topfill != wp->w_topfill
+ #endif
+-	    )
++	    ))
+     {
+ 	int type = VALID;
+ 

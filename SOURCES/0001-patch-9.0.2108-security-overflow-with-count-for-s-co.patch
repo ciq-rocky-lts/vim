@@ -1,0 +1,77 @@
+From ac63787734fda2e294e477af52b3bd601517fa78 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Tue, 14 Nov 2023 20:45:48 +0100
+Subject: [PATCH] patch 9.0.2108: [security]: overflow with count for :s
+ command
+
+Problem:  [security]: overflow with count for :s command
+Solution: Abort the :s command if the count is too large
+
+If the count after the :s command is larger than what fits into a
+(signed) long variable, abort with e_value_too_large.
+
+Adds a test with INT_MAX as count and verify it correctly fails.
+
+It seems the return value on Windows using mingw compiler wraps around,
+so the initial test using :s/./b/9999999999999999999999999990 doesn't
+fail there, since the count is wrapping around several times and finally
+is no longer larger than 2147483647. So let's just use 2147483647 in the
+test, which hopefully will always cause a failure
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-48233
+Upstream: 9.0.2108
+  (https://github.com/vim/vim/commit/ac63787734fda2e294e477af52b3bd601517fa78)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Applies as upstream to ex_substitute() in ex_cmds.c ('i' is long
+  here too). 8.2.2637 uses e_zerocount for the E939 message. errors.h had no
+  E1510: e_val_too_large ('E1510: Value too large: %s') was appended to
+  errors.h as upstream defines it (number unused in 8.2.2637). The new
+  return path also frees 'sub' after the CVE-2023-48706 commit (9.0.2121
+  hunk).
+Tests: Upstream assert added to Test_substitute_count in test_substitute.vim
+  (assert_fails('s/./b/2147483647', 'E1510:')). Fails on the unpatched build
+  ('command did not fail'), passes patched (51/51 after all commits).
+---
+diff --git a/src/errors.h b/src/errors.h
+index dd8e740af2944b4faba53c99360a85585cd94fb0..71b591f9eefb8c7309c344f449aaa07dd65319b4 100644
+--- a/src/errors.h
++++ b/src/errors.h
+@@ -397,3 +397,5 @@ EXTERN char e_warning_pointer_block_corrupted[]
+ 	INIT(= N_("E1364: Warning: Pointer block corrupted"));
+ EXTERN char e_window_unexpectedly_close_while_searching_for_tags[]
+ 	INIT(= N_("E1299: Window unexpectedly closed while searching for tags"));
++EXTERN char e_val_too_large[]
++	INIT(= N_("E1510: Value too large: %s"));
+diff --git a/src/ex_cmds.c b/src/ex_cmds.c
+index 013d598aa62ee8a5a55fc1630a36789bc2142982..8061d38fb3107dce1191b73561e4b6b7f6c2e6f8 100644
+--- a/src/ex_cmds.c
++++ b/src/ex_cmds.c
+@@ -3883,6 +3883,13 @@ ex_substitute(exarg_T *eap)
+ 	    emsg(_(e_zerocount));
+ 	    return;
+ 	}
++	else if (i >= INT_MAX)
++	{
++	    char	buf[20];
++	    vim_snprintf(buf, sizeof(buf), "%ld", i);
++	    semsg(_(e_val_too_large), buf);
++	    return;
++	}
+ 	eap->line1 = eap->line2;
+ 	eap->line2 += i - 1;
+ 	if (eap->line2 > curbuf->b_ml.ml_line_count)
+diff --git a/src/testdir/test_substitute.vim b/src/testdir/test_substitute.vim
+index fbbfd392ac64671a32083725bd6967b942c7bd5e..b233652510c8dbaa8ea0ea78c88ca5a081c23e8d 100644
+--- a/src/testdir/test_substitute.vim
++++ b/src/testdir/test_substitute.vim
+@@ -204,6 +204,7 @@ func Test_substitute_count()
+   call assert_equal(['foo foo', 'foo foo', 'foo foo', 'bar foo', 'bar foo'],
+         \           getline(1, '$'))
+ 
++  call assert_fails('s/./b/2147483647', 'E1510:')
+   bwipe!
+ endfunc
+ 

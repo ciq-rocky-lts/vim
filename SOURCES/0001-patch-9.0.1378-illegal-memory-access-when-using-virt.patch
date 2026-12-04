@@ -1,0 +1,54 @@
+From c99cbf8f289bdda5d4a77d7ec415850a520330ba Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 4 Mar 2023 14:13:10 +0000
+Subject: [PATCH] patch 9.0.1378: illegal memory access when using virtual
+ editing
+
+Problem:    Illegal memory access when using virtual editing.
+Solution:   Make sure "startspaces" is not negative.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-1175
+Upstream: 9.0.1378
+  (https://github.com/vim/vim/commit/c99cbf8f289bdda5d4a77d7ec415850a520330ba)
+Omitted src/version.c changes (downstream policy).
+Adaptation: register.c op_yank() MCHAR case: clamp bd.startspaces to 0 after
+  '(ce - cs + 1) - oap->start.coladd'. Applied as upstream.
+Tests: Test_edit_special_char added to test_virtualedit.vim verbatim. Passes
+  patched and on the unpatched build; POC clean under valgrind on both
+  (ASAN-only upstream crash).
+---
+diff --git a/src/register.c b/src/register.c
+index 44cec5b463e5de9453898ff3f64bd775eb483c36..64fbffddf135651a7b98c5b84f90c968dd0a96c2 100644
+--- a/src/register.c
++++ b/src/register.c
+@@ -1240,6 +1240,8 @@ op_yank(oparg_T *oap, int deleting, int mess)
+ 				// double-count it.
+ 				bd.startspaces = (ce - cs + 1)
+ 							  - oap->start.coladd;
++				if (bd.startspaces < 0)
++				    bd.startspaces = 0;
+ 				startcol++;
+ 			    }
+ 			}
+diff --git a/src/testdir/test_virtualedit.vim b/src/testdir/test_virtualedit.vim
+index f4a7babdc82063dfd397539f6bc486e553bebcdb..35e906d17b009a3e54c952d8673e4c13da015866 100644
+--- a/src/testdir/test_virtualedit.vim
++++ b/src/testdir/test_virtualedit.vim
+@@ -84,6 +84,16 @@ func Test_edit_change()
+   set virtualedit=
+ endfunc
+ 
++func Test_edit_special_char()
++  new
++  se ve=all
++  norm a0
++  sil! exe "norm o00000\<Nul>k<a0s"
++
++  bwipe!
++  set virtualedit=
++endfunc
++
+ " Tests for pasting at the beginning, end and middle of a tab character
+ " in virtual edit mode.
+ func Test_paste_in_tab()

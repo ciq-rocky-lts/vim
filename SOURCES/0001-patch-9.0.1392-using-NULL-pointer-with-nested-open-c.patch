@@ -1,0 +1,49 @@
+From 7ac5023a5f1a37baafbe1043645f97ba3443d9f6 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Tue, 7 Mar 2023 21:05:04 +0000
+Subject: [PATCH] patch 9.0.1392: using NULL pointer with nested :open command
+
+Problem:    Using NULL pointer with nested :open command.
+Solution:   Check that ccline.cmdbuff is not NULL.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-1264
+Upstream: 9.0.1392
+  (https://github.com/vim/vim/commit/7ac5023a5f1a37baafbe1043645f97ba3443d9f6)
+Omitted src/version.c changes (downstream policy).
+Adaptation: get_cmdline_info() exists and is always compiled in 8.2.2637's
+  ex_getln.c, so both 'get_cmdline_info()->cmdbuff != NULL' checks in
+  vgetorpeek() (getchar.c) apply as upstream, using State & CMDLINE
+  (8.2.2637 name). The cosmetic c1 -> showing_partial rename is not taken:
+  upstream's mid-block declaration is C99, and this keeps the diff minimal.
+Tests: no test: upstream's test is disabled (Skip_Test_open_command_state,
+  it hangs). Its script, run under valgrind in a pty, hangs on both base and
+  patched (timeout) with 0 valgrind errors, so the crash was not reproduced.
+  test_ex_mode, test_mapping and test_cmdline pass on the patched build.
+---
+diff --git a/src/getchar.c b/src/getchar.c
+index cf2711bcd190383458d0a07fb87a4cbba0c86579..848fe6c4b43aedf87e77e9694c91210b968936ed 100644
+--- a/src/getchar.c
++++ b/src/getchar.c
+@@ -3259,8 +3259,10 @@ vgetorpeek(int advance)
+ #endif
+ 		    }
+ 
+-		    // this looks nice when typing a dead character map
++		    // This looks nice when typing a dead character map.
++		    // There is no actual command line for get_number().
+ 		    if ((State & CMDLINE)
++			    && get_cmdline_info()->cmdbuff != NULL
+ #if defined(FEAT_CRYPT) || defined(FEAT_EVAL)
+ 			    && cmdline_star == 0
+ #endif
+@@ -3309,7 +3311,8 @@ vgetorpeek(int advance)
+ 		{
+ 		    if (State & INSERT)
+ 			edit_unputchar();
+-		    if (State & CMDLINE)
++		    if ((State & CMDLINE)
++					&& get_cmdline_info()->cmdbuff != NULL)
+ 			unputcmdline();
+ 		    else
+ 			setcursor();	// put cursor back where it belongs

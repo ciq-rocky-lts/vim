@@ -1,0 +1,125 @@
+From 73b2d3790cad5694fc0ed0db2926e4220c48d968 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Tue, 14 Nov 2023 21:58:26 +0100
+Subject: [PATCH] patch 9.0.2111: [security]: overflow in get_number
+
+Problem:  [security]: overflow in get_number
+Solution: Return 0 when the count gets too large
+
+[security]: overflow in get_number
+
+When using the z= command, we may overflow the count with values larger
+than MAX_INT. So verify that we do not overflow and in case when an
+overflow is detected, simply return 0
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2023-48236
+Upstream: 9.0.2111
+  (https://github.com/vim/vim/commit/73b2d3790cad5694fc0ed0db2926e4220c48d968),
+  9.0.2114
+  (https://github.com/vim/vim/commit/22cbc8a4e17ce61aa460c451a26e1bff2c3d2af9)
+Omitted src/version.c changes (downstream policy).
+Adaptation: get_number() in misc1.c is as upstream. Follow-up 9.0.2114 is
+  folded in whole: it adds the
+  vim_append_digit_int()/vim_append_digit_long() helpers to misc1.c and
+  proto/misc1.pro, makes get_number() return 0 through
+  vim_append_digit_int() (exact check, since INT_MAX/10 still let
+  214748364*10+8 overflow), and makes the inline nv_zet() count loop (from
+  the CVE-2023-48234 commit) use vim_append_digit_long(). The helpers are
+  not feature-guarded, and the small (vim-minimal) build compiles cleanly.
+Tests: Test_z_equal_with_large_count added to test_spell.vim as upstream.
+  Passes patched and on base (signed overflow does not crash), so it is a
+  smoke test. Test_spellreall fails on both base and patched in this
+  environment, with or without the new test (pre-existing, unrelated).
+---
+diff --git a/src/misc1.c b/src/misc1.c
+index a72dc9bf212ea6a469e87ea53ec4fe713d2bb156..388ec89a511eaac4d13a5c5dbcb4ccefcb741956 100644
+--- a/src/misc1.c
++++ b/src/misc1.c
+@@ -918,7 +918,8 @@ get_number(
+ 	c = safe_vgetc();
+ 	if (VIM_ISDIGIT(c))
+ 	{
+-	    n = n * 10 + c - '0';
++	    if (vim_append_digit_int(&n, c - '0') == FAIL)
++		return 0;
+ 	    msg_putchar(c);
+ 	    ++typed;
+ 	}
+@@ -2630,3 +2631,25 @@ path_with_url(char_u *fname)
+ 	;
+     return path_is_url(p);
+ }
++
++// For overflow detection, add a digit safely to an int value.
++    int
++vim_append_digit_int(int *value, int digit)
++{
++    int x = *value;
++    if (x > ((INT_MAX - digit) / 10))
++	return FAIL;
++    *value = x * 10 + digit;
++    return OK;
++}
++
++// For overflow detection, add a digit safely to a long value.
++    int
++vim_append_digit_long(long *value, int digit)
++{
++    long x = *value;
++    if (x > ((LONG_MAX - (long)digit) / 10))
++	return FAIL;
++    *value = x * 10 + (long)digit;
++    return OK;
++}
+diff --git a/src/normal.c b/src/normal.c
+index 0317aa08c3100e66512441400156e756370db51a..6527ed856bd286db515f3d5e9f9f491d3a82c5a5 100644
+--- a/src/normal.c
++++ b/src/normal.c
+@@ -2812,12 +2812,11 @@ nv_zet(cmdarg_T *cap)
+ 		n /= 10;
+ 	    else if (VIM_ISDIGIT(nchar))
+ 	    {
+-		if (n > LONG_MAX / 10)
++		if (vim_append_digit_long(&n, nchar - '0') == FAIL)
+ 		{
+ 		    clearopbeep(cap->oap);
+ 		    break;
+ 		}
+-		n = n * 10 + (nchar - '0');
+ 	    }
+ 	    else if (nchar == CAR)
+ 	    {
+diff --git a/src/proto/misc1.pro b/src/proto/misc1.pro
+index d5fa1fad82e47543a9401182b39224441788d061..8bbf3827191d4d5a6358e80fa057109ea2b3a4aa 100644
+--- a/src/proto/misc1.pro
++++ b/src/proto/misc1.pro
+@@ -48,4 +48,6 @@ int goto_im(void);
+ char_u *get_isolated_shell_name(void);
+ int path_is_url(char_u *p);
+ int path_with_url(char_u *fname);
++int vim_append_digit_int(int *value, int digit);
++int vim_append_digit_long(long *value, int digit);
+ /* vim: set ft=c : */
+diff --git a/src/testdir/test_spell.vim b/src/testdir/test_spell.vim
+index 9e38e206e7b5562f684427867d77fb88f8c38916..89ac8e9ac8a1213cc25838dbcb3ee973337e6d07 100644
+--- a/src/testdir/test_spell.vim
++++ b/src/testdir/test_spell.vim
+@@ -900,6 +900,15 @@ func Test_spell_screendump()
+   call delete('XtestSpell')
+ endfunc
+ 
++func Test_z_equal_with_large_count()
++  split
++  set spell
++  call setline(1, "ff")
++  norm 0z=337203685477580
++  set nospell
++  bwipe!
++endfunc
++
+ let g:test_data_aff1 = [
+       \"SET ISO8859-1",
+       \"TRY esianrtolcdugmphbyfvkwjkqxz-\xEB\xE9\xE8\xEA\xEF\xEE\xE4\xE0\xE2\xF6\xFC\xFB'ESIANRTOLCDUGMPHBYFVKWJKQXZ",

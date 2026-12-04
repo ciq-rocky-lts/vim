@@ -1,0 +1,134 @@
+From b62dc5e7825bc195efe3041d5b3a9f1528359e1c Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sun, 15 May 2022 14:50:12 +0100
+Subject: [PATCH] patch 8.2.4959: using NULL regexp program
+
+Problem:    Using NULL regexp program.
+Solution:   Check for regexp program becoming NULL in more places.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-1725
+Upstream: 8.2.4959
+  (https://github.com/vim/vim/commit/b62dc5e7825bc195efe3041d5b3a9f1528359e1c)
+Omitted src/version.c changes (downstream policy).
+Adaptation: buffer.c: buflist_findpat() and fname_match() hunks apply as
+  upstream. ExpandBufnames() at 8.2.2637 has no fuzzy matching, so the
+  'regprog became NULL' check is placed directly before buflist_match()
+  inside the buffer loop instead of inside upstream's `if (!fuzzy)` block,
+  and the early NULL check after vim_regcomp() is removed as upstream.
+  Committed after CVE-2022-1674 (8.2.4938) because its test hunk depends on
+  8.2.4938's test lines.
+Tests: Upstream test lines added to Test_buf_pattern_invalid
+  (test_buffer.vim). Base crashes on Test_buf_pattern_invalid; patched
+  test_buffer passes (16 tests). Direct POC (`split 0`, `edit ÿ`, `silent!
+  buf [0--]\&\zs*\zs*0`): base SIGSEGV rc=139, patched rc=0. Note:
+  Test_goto_buf_with_confirm (feedkeys + confirm dialog) intermittently
+  hangs under this pty harness; this reproduces with the UNPATCHED base
+  binary and the unmodified base test_buffer.vim as well, so it is
+  pre-existing harness flakiness, not caused by these commits.
+---
+diff --git a/src/buffer.c b/src/buffer.c
+index b31e50ff55f9198566d32a92927689a356132e05..ed182d56a0f299cfe3bfe133073b10d2f60d0b04 100644
+--- a/src/buffer.c
++++ b/src/buffer.c
+@@ -2646,13 +2646,15 @@ buflist_findpat(
+ 		if (*p == '^' && !(attempt & 1))	 // add/remove '^'
+ 		    ++p;
+ 		regmatch.regprog = vim_regcomp(p, magic_isset() ? RE_MAGIC : 0);
+-		if (regmatch.regprog == NULL)
+-		{
+-		    vim_free(pat);
+-		    return -1;
+-		}
+ 
+ 		FOR_ALL_BUFS_FROM_LAST(buf)
++		{
++		    if (regmatch.regprog == NULL)
++		    {
++			// invalid pattern, possibly after switching engine
++			vim_free(pat);
++			return -1;
++		    }
+ 		    if (buf->b_p_bl == find_listed
+ #ifdef FEAT_DIFF
+ 			    && (!diffmode || diff_mode_buf(buf))
+@@ -2678,6 +2680,7 @@ buflist_findpat(
+ 			}
+ 			match = buf->b_fnum;	// remember first match
+ 		    }
++		}
+ 
+ 		vim_regfree(regmatch.regprog);
+ 		if (match >= 0)			// found one match
+@@ -2761,12 +2764,6 @@ ExpandBufnames(
+ 	if (attempt > 0 && patc == pat)
+ 	    break;	// there was no anchor, no need to try again
+ 	regmatch.regprog = vim_regcomp(patc + attempt * 11, RE_MAGIC);
+-	if (regmatch.regprog == NULL)
+-	{
+-	    if (patc != pat)
+-		vim_free(patc);
+-	    return FAIL;
+-	}
+ 
+ 	/*
+ 	 * round == 1: Count the matches.
+@@ -2787,6 +2784,13 @@ ExpandBufnames(
+ 			continue;
+ #endif
+ 
++		if (regmatch.regprog == NULL)
++		{
++		    // invalid pattern, possibly after recompiling
++		    if (patc != pat)
++			vim_free(patc);
++		    return FAIL;
++		}
+ 		p = buflist_match(&regmatch, buf, p_wic);
+ 		if (p != NULL)
+ 		{
+@@ -2865,6 +2869,7 @@ ExpandBufnames(
+ 
+ /*
+  * Check for a match on the file name for buffer "buf" with regprog "prog".
++ * Note that rmp->regprog may become NULL when switching regexp engine.
+  */
+     static char_u *
+ buflist_match(
+@@ -2883,7 +2888,8 @@ buflist_match(
+ }
+ 
+ /*
+- * Try matching the regexp in "prog" with file name "name".
++ * Try matching the regexp in "rmp->regprog" with file name "name".
++ * Note that rmp->regprog may become NULL when switching regexp engine.
+  * Return "name" when there is a match, NULL when not.
+  */
+     static char_u *
+@@ -2895,7 +2901,8 @@ fname_match(
+     char_u	*match = NULL;
+     char_u	*p;
+ 
+-    if (name != NULL)
++    // extra check for valid arguments
++    if (name != NULL && rmp->regprog != NULL)
+     {
+ 	// Ignore case when 'fileignorecase' or the argument is set.
+ 	rmp->rm_ic = p_fic || ignore_case;
+diff --git a/src/testdir/test_buffer.vim b/src/testdir/test_buffer.vim
+index b1af0ce1d4962b899ce6d1450abcce1fafc2080d..a528422bc1036f847ffe78bbe68720ffccada459 100644
+--- a/src/testdir/test_buffer.vim
++++ b/src/testdir/test_buffer.vim
+@@ -390,6 +390,12 @@ func Test_buf_pattern_invalid()
+   vsplit 00000000000000000000000000
+   silent! buf [0--]\&\zs*\zs*e
+   bwipe!
++
++  " similar case with different code path
++  split 0
++  edit ÿ
++  silent! buf [0--]\&\zs*\zs*0
++  bwipe!
+ endfunc
+ 
+ " vim: shiftwidth=2 sts=2 expandtab

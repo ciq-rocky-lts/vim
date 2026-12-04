@@ -1,0 +1,74 @@
+From 4e5b9e31cb7484ad156fba995fdce3c9b075b5fd Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Tue, 24 Feb 2026 20:29:20 +0000
+Subject: [PATCH] patch 9.2.0078: [security]: stack-buffer-overflow in
+ build_stl_str_hl()
+
+Problem:  A stack-buffer-overflow occurs when rendering a statusline
+          with a multi-byte fill character on a very wide terminal.
+          The size check in build_stl_str_hl() uses the cell width
+          rather than the byte length, allowing the subsequent fill
+          loop to write beyond the 4096-byte MAXPATHL buffer
+          (ehdgks0627, un3xploitable).
+Solution: Update the size check to account for the byte length of
+          the fill character (using MB_CHAR2LEN).
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-gmqx-prf2-8mwf
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2026-28422
+Upstream: 9.2.0078
+  (https://github.com/vim/vim/commit/4e5b9e31cb7484ad156fba995fdce3c9b075b5fd)
+Omitted src/version.c changes (downstream policy).
+Adaptation: build_stl_str_hl() (src/buffer.c): the room check before the
+  STL_MIDDLE fill now multiplies the fill width by MB_CHAR2LEN(fillchar).
+  8.2.2637 uses STRLEN(out) where upstream has outputlen; otherwise
+  identical.
+Tests: Upstream has no test; added Test_statusline_wide_multibyte_fillchar
+  to test_statusline.vim (statusline 'a%=b', fillchars stl:U+2500,
+  columns=4000, redraw!). Base: crashes on the new test ('Test caused Vim to
+  exit'); patched: test_statusline passes (10 tests). pty POC (stty cols
+  4000, same settings): base SIGSEGV rc=139, patched rc=0.
+---
+diff --git a/src/buffer.c b/src/buffer.c
+index 08d3982cf519b20dbc3a2165824ca1c3509b07d6..b2780a165ff6efb775acb53e8a7af8e7b057293c 100644
+--- a/src/buffer.c
++++ b/src/buffer.c
+@@ -4953,7 +4953,8 @@ build_stl_str_hl(
+ 	}
+ 	width = maxwidth;
+     }
+-    else if (width < maxwidth && STRLEN(out) + maxwidth - width + 1 < outlen)
++    else if (width < maxwidth &&
++	    STRLEN(out) + (maxwidth - width) * MB_CHAR2LEN(fillchar) + 1 < outlen)
+     {
+ 	// Apply STL_MIDDLE if any
+ 	for (l = 0; l < itemcnt; l++)
+diff --git a/src/testdir/test_statusline.vim b/src/testdir/test_statusline.vim
+index 1a47406f9cc24f58f54944d62fdb2ce8cdcbe111..7e2e82feac180dff96535d4fc728c25c751fec81 100644
+--- a/src/testdir/test_statusline.vim
++++ b/src/testdir/test_statusline.vim
+@@ -497,4 +497,20 @@ func Test_statusline_verylong_filename()
+   bwipe!
+ endfunc
+ 
++" A multi-byte fill character in a very wide statusline used to write past
++" the end of the statusline buffer.
++func Test_statusline_wide_multibyte_fillchar()
++  CheckFeature multi_byte
++  let save_columns = &columns
++  let save_fcs = &fillchars
++  set laststatus=2 statusline=a%=b
++  let &fillchars = "stl:\u2500,stlnc:\u2500"
++  set columns=4000
++  redraw!
++  let &columns = save_columns
++  let &fillchars = save_fcs
++  set laststatus& statusline&
++  redraw!
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

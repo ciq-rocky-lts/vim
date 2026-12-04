@@ -1,0 +1,72 @@
+From 395bd1f6d3edc9f7edb5d1f2d7deaf5a9e3ab93c Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Sat, 14 May 2022 21:29:44 +0100
+Subject: [PATCH] patch 8.2.4956: reading past end of line with "gf" in Visual
+ block mode
+
+Problem:    Reading past end of line with "gf" in Visual block mode.
+Solution:   Do not include the NUL in the length.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-1720
+Upstream: 8.2.4956
+  (https://github.com/vim/vim/commit/395bd1f6d3edc9f7edb5d1f2d7deaf5a9e3ab93c)
+Omitted src/version.c changes (downstream policy).
+Adaptation: normal.c get_visual_text(): when !has_mbyte, drop a trailing NUL
+  from the length; applied as upstream. Prerequisite 8.2.3611 (CTRL-W f /
+  '**pp == NUL' guard) is already in the tree as a phase-1 backport.
+Tests: Upstream additions to Test_gf_visual in test_gf.vim added verbatim;
+  test_gf and test_visual pass patched, test_gf passes on base in harness.
+  Standalone latin1 <C-V>$gf under valgrind: the unpatched build 4 Invalid
+  reads, patched clean.
+---
+diff --git a/src/normal.c b/src/normal.c
+index 78b95ab145cd5e23a5887a3970e757bdbbf6520b..1f9a59b16ef3e46b51f255bbeeb0a2601958ce52 100644
+--- a/src/normal.c
++++ b/src/normal.c
+@@ -3869,9 +3869,16 @@ get_visual_text(
+ 	}
+ 	if (**pp == NUL)
+ 	    *lenp = 0;
+-	if (has_mbyte && *lenp > 0)
+-	    // Correct the length to include all bytes of the last character.
+-	    *lenp += (*mb_ptr2len)(*pp + (*lenp - 1)) - 1;
++	if (*lenp > 0)
++	{
++	    if (has_mbyte)
++		// Correct the length to include all bytes of the last
++		// character.
++		*lenp += (*mb_ptr2len)(*pp + (*lenp - 1)) - 1;
++	    else if ((*pp)[*lenp - 1] == NUL)
++		// Do not include a trailing NUL.
++		*lenp -= 1;
++	}
+     }
+     reset_VIsual_and_resel();
+     return OK;
+diff --git a/src/testdir/test_gf.vim b/src/testdir/test_gf.vim
+index 5e5de415b4a6d29911a42ceef1a5eb35e88edf18..b57cf28d02abb2b451ff520b7469b1625b3ece2d 100644
+--- a/src/testdir/test_gf.vim
++++ b/src/testdir/test_gf.vim
+@@ -146,6 +146,21 @@ func Test_gf_visual()
+   call assert_equal('Xtest_gf_visual', bufname('%'))
+   call assert_equal(3, getcurpos()[1])
+ 
++  " do not include the NUL at the end
++  call writefile(['x'], 'X')
++  let save_enc = &enc
++  for enc in ['latin1', 'utf-8']
++    exe "set enc=" .. enc
++    new
++    call setline(1, 'X')
++    set nomodified
++    exe "normal \<C-V>$gf"
++    call assert_equal('X', bufname())
++    bwipe!
++  endfor
++  let &enc = save_enc
++  call delete('X')
++
+   " line number in visual area is used for file name
+   if has('unix')
+     bwipe!

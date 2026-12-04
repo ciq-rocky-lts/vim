@@ -1,0 +1,90 @@
+From fe6fb267e6ee5c5da2f41889e4e0e0ac5bf4b89d Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Mon, 24 Jan 2022 18:16:12 +0000
+Subject: [PATCH] patch 8.2.4206: condition with many "(" causes a crash
+
+Problem:    Condition with many "(" causes a crash.
+Solution:   Limit recursion to 1000.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-0351
+Upstream: 8.2.4206
+  (https://github.com/vim/vim/commit/fe6fb267e6ee5c5da2f41889e4e0e0ac5bf4b89d)
+Omitted src/version.c changes (downstream policy).
+Adaptation: eval7() in eval.c applied as is (static recursion counter
+  limited to 1000 levels, no other returns between ++recurse and --recurse).
+  errors.h: E1169 is already used in 8.2.2637 for "'import * as {name}' not
+  supported here" (evalvars.c:2598; upstream removed that message in a later
+  Vim9 import rework and then reused E1169). The upstream message
+  e_expression_too_recursive_str "E1169: Expression too recursive: %s" was
+  added next to it unchanged, so E1169 now has two meanings in this build
+  (the 'E1xxx unused' comment hunks were skipped).
+Tests: Test_deep_recursion added to test_eval_stuff.vim unchanged. Base:
+  FAILS (gets E15 instead of E1169); patched: passes (27 tests),
+  test_vim9_expr passes (70). 'exe "if " .. repeat("(", 200000)' segfaults
+  the unpatched build (rc 139), patched gives the error (rc 1).
+---
+diff --git a/src/errors.h b/src/errors.h
+index c79a64dbdab4640b5333b8d1afa89b9e79602dd4..dd8e740af2944b4faba53c99360a85585cd94fb0 100644
+--- a/src/errors.h
++++ b/src/errors.h
+@@ -375,6 +375,8 @@ EXTERN char e_argument_already_declared_in_script_str[]
+ 	INIT(= N_("E1168: Argument already declared in the script: %s"));
+ EXTERN char e_import_as_name_not_supported_here[]
+ 	INIT(= N_("E1169: 'import * as {name}' not supported here"));
++EXTERN char e_expression_too_recursive_str[]
++	INIT(= N_("E1169: Expression too recursive: %s"));
+ EXTERN char e_cannot_use_hash_curly_to_start_comment[]
+ 	INIT(= N_("E1170: Cannot use #{ to start a comment"));
+ EXTERN char e_missing_end_block[]
+diff --git a/src/eval.c b/src/eval.c
+index ee1f2e9ad47089ce41fd9f56db3bacaae560ee8f..c3d6d0aed386772c16dbf7f3f9bde0ed3270e99e 100644
+--- a/src/eval.c
++++ b/src/eval.c
+@@ -3292,6 +3292,7 @@ eval7(
+     char_u	*start_leader, *end_leader;
+     int		ret = OK;
+     char_u	*alias;
++    static	int recurse = 0;
+ 
+     /*
+      * Initialise variable so that clear_tv() can't mistake this for a
+@@ -3318,6 +3319,15 @@ eval7(
+ 	return FAIL;
+     }
+ 
++    // Limit recursion to 1000 levels.  At least at 10000 we run out of stack
++    // and crash.
++    if (recurse == 1000)
++    {
++	semsg(_(e_expression_too_recursive_str), *arg);
++	return FAIL;
++    }
++    ++recurse;
++
+     switch (**arg)
+     {
+     /*
+@@ -3528,6 +3538,8 @@ eval7(
+      */
+     if (ret == OK && evaluate && end_leader > start_leader)
+ 	ret = eval7_leader(rettv, FALSE, start_leader, &end_leader);
++
++    --recurse;
+     return ret;
+ }
+ 
+diff --git a/src/testdir/test_eval_stuff.vim b/src/testdir/test_eval_stuff.vim
+index 553c506311d253e88538b0da91cd6fed1f255223..f6ebf36fcbf0c7d1b858902a2f0dc5c64e036f6b 100644
+--- a/src/testdir/test_eval_stuff.vim
++++ b/src/testdir/test_eval_stuff.vim
+@@ -596,4 +596,9 @@ func Test_for_invalid_line_count()
+   call delete('XinvalidFor')
+ endfunc
+ 
++func Test_deep_recursion()
++  " this was running out of stack
++  call assert_fails("exe 'if ' .. repeat('(', 1002)", 'E1169: Expression too recursive: ((')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

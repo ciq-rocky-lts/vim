@@ -1,0 +1,54 @@
+From a59f2dfd0cf9ee1a584d3de5b7c2d47648e79060 Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 11 May 2022 11:42:28 +0100
+Subject: [PATCH] patch 8.2.4938: crash when matching buffer with invalid
+ pattern
+
+Problem:    Crash when matching buffer with invalid pattern.
+Solution:   Check for NULL regprog.
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.6).
+CVE: CVE-2022-1674
+Upstream: 8.2.4938
+  (https://github.com/vim/vim/commit/a59f2dfd0cf9ee1a584d3de5b7c2d47648e79060)
+Omitted src/version.c changes (downstream policy).
+Adaptation: Applied as upstream: buflist_match() (src/buffer.c) only tries
+  the full file name when rmp->regprog is still non-NULL. The tree already
+  has 8.2.4901 (fname_match regprog check, first part of
+  Test_buf_pattern_invalid). Committed before CVE-2022-1725 (out of batch
+  order) because 8.2.4959's test builds on this one.
+Tests: Upstream test lines added to Test_buf_pattern_invalid. Base:
+  test_buffer crashes at Test_buf_pattern_invalid ('Test caused Vim to
+  exit'); direct POC (`vsplit 0000000` / `vsplit 00000000000000000000000000`
+  + `silent! buf [0--]\&\zs*\zs*e`): base SIGSEGV rc=139, patched rc=0.
+  Patched test_buffer passes (16 tests at HEAD); see CVE-2022-1725 note
+  about the pre-existing intermittent Test_goto_buf_with_confirm hang.
+---
+diff --git a/src/buffer.c b/src/buffer.c
+index 5fa68a1908d599d5d02b97f52fd911a23eedeb80..b31e50ff55f9198566d32a92927689a356132e05 100644
+--- a/src/buffer.c
++++ b/src/buffer.c
+@@ -2876,7 +2876,7 @@ buflist_match(
+ 
+     // First try the short file name, then the long file name.
+     match = fname_match(rmp, buf->b_sfname, ignore_case);
+-    if (match == NULL)
++    if (match == NULL && rmp->regprog != NULL)
+ 	match = fname_match(rmp, buf->b_ffname, ignore_case);
+ 
+     return match;
+diff --git a/src/testdir/test_buffer.vim b/src/testdir/test_buffer.vim
+index 7524f0a29dc217b4031910338b3728823b1cceec..b1af0ce1d4962b899ce6d1450abcce1fafc2080d 100644
+--- a/src/testdir/test_buffer.vim
++++ b/src/testdir/test_buffer.vim
+@@ -386,6 +386,10 @@ func Test_buf_pattern_invalid()
+   vsplit 0000000
+   silent! buf [0--]\&\zs*\zs*e
+   bwipe!
++
++  vsplit 00000000000000000000000000
++  silent! buf [0--]\&\zs*\zs*e
++  bwipe!
+ endfunc
+ 
+ " vim: shiftwidth=2 sts=2 expandtab
