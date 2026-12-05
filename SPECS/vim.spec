@@ -24,7 +24,7 @@ Summary: The VIM editor
 URL:     http://www.vim.org/
 Name: vim
 Version: %{baseversion}.%{patchlevel}
-Release: 32%{?dist}
+Release: 34.1%{?dist}
 License: Vim and MIT
 Source0: ftp://ftp.vim.org/pub/vim/unix/vim-%{baseversion}-%{patchlevel}.tar.bz2
 Source1: vim.sh
@@ -265,6 +265,322 @@ Patch3075: 0001-patch-9.2.0845-security-arbitrary-Ex-command-executi.patch
 # https://github.com/vim/vim/commit/2942c934ec7c68791b9da7ab6c29ae4987f7a2fb
 # Fix moved to ex_sign in ex_cmd.c, switched CheckFeature for has() in test
 Patch3076: 0001-patch-9.2.1090-security-ex-command-injection-in-sign.patch
+
+# RHEL-282852 backupcopy=auto overwrites a file in place with umask
+# https://redhat.atlassian.net/browse/RHEL-282852
+# https://github.com/vim/vim/commit/fd8aea135d146915e921699cd23887b654182810
+# adjusted: fix applied to src/fileio.c instead of src/bufwrite.c (split in 8.2),
+# test adapted for Vim 8.0 (no CheckUnix, no 'D' flag, no -> method syntax),
+# stripped src/version.c hunk
+Patch3077: 0001-patch-9.2.1005-backupcopy-auto-overwrites-a-file-in-.patch
+
+# RHEL-285535 CVE-2026-43961 runtime(netrw): code injection via mf command
+# https://redhat.atlassian.net/browse/RHEL-285535
+# https://github.com/vim/vim/commit/8af0f098c3a42a28661d0295364e6e0fd7dbc92c
+# adjusted: path changed to runtime/autoload/netrw.vim, omitted third filter()
+# change (w:netrw_treedict) not present in vim 8.0, replaced CheckUnix/CheckExecutable
+# with has()/executable() guards, used mkdir 'p' flag with manual cleanup
+Patch3078: 0001-patch-9.2.0480-security-runtime-netrw-code-injection.patch
+
+# CIQ CVE backports for vim 8.0 (see the header of each patch)
+# CIQ CVE-2021-3927: heap-based buffer overflow in gchar_cursor() in misc1.c
+# backport of upstream 8.2.3581
+Patch10000: vim-8.0-cve-2021-3927.patch
+
+# CIQ CVE-2021-4166: out-of-bounds read in do_arg_all() in src/arglist.c
+# backport of upstream 8.2.3884
+Patch10001: vim-8.0-cve-2021-4166.patch
+
+# CIQ CVE-2022-1619: heap-buffer-overflow in cmdline_erase_chars of ex_getln.c
+# backport of upstream 8.2.4899
+Patch10002: vim-8.0-cve-2022-1619.patch
+
+# CIQ CVE-2022-2124: out of bounds read in current_quote()
+# backport of upstream 8.2.5120
+Patch10003: vim-8.0-cve-2022-2124.patch
+
+# CIQ CVE-2022-2125: Heap-based Buffer Overflow in get_lisp_indent()
+# backport of upstream 8.2.5122
+Patch10004: vim-8.0-cve-2022-2125.patch
+
+# CIQ CVE-2022-2126: out of bounds read in suggest_trie_walk()
+# backport of upstream 8.2.5123
+Patch10005: vim-8.0-cve-2022-2126.patch
+
+# CIQ CVE-2022-2175: buffer over-read in put_on_cmdline() at ex_getln.c
+# backport of upstream 8.2.5148
+Patch10006: vim-8.0-cve-2022-2175.patch
+
+# CIQ CVE-2022-2206: out-of-bound read in function msg_outtrans_attr
+# backport of upstream 8.2.5160
+Patch10007: vim-8.0-cve-2022-2206.patch
+
+# CIQ CVE-2022-2207: heap-based buffer overflow in function ins_bs
+# backport of upstream 8.2.5162
+Patch10008: vim-8.0-cve-2022-2207.patch
+
+# CIQ CVE-2022-2210: out-of-bound write in function ml_append_int
+# backport of upstream 8.2.5164
+Patch10009: vim-8.0-cve-2022-2210.patch
+
+# CIQ CVE-2022-2284: out of bounds read in utfc_ptr2len() at mbyte.c
+# backport of upstream 9.0.0017
+Patch10010: vim-8.0-cve-2022-2284.patch
+
+# CIQ CVE-2022-2285: integer overflow in del_typebuf() at getchar.c
+# backport of upstream 9.0.0018
+Patch10011: vim-8.0-cve-2022-2285.patch
+
+# CIQ CVE-2022-2286: out of bounds read in ins_bytes() at change.c
+# backport of upstream 9.0.0020
+Patch10012: vim-8.0-cve-2022-2286.patch
+
+# CIQ CVE-2022-2287: out of bounds read in suggest_trie_walk() at spellsuggest.c
+# backport of upstream 9.0.0021
+Patch10013: vim-8.0-cve-2022-2287.patch
+
+# CIQ CVE-2022-2343: heap-based buffer overflow in ins_compl_add() in insexpand.c
+# backport of upstream 9.0.0045
+Patch10014: vim-8.0-cve-2022-2343.patch
+
+# CIQ CVE-2022-2344: heap-based buffer overflow in ins_compl_add() in insexpand.c
+# backport of upstream 9.0.0046
+Patch10015: vim-8.0-cve-2022-2344.patch
+
+# CIQ CVE-2022-2345: use-after-free in skipwhite() in charset.c
+# backport of upstream 9.0.0047
+Patch10016: vim-8.0-cve-2022-2345.patch
+
+# CIQ CVE-2022-3234: Heap-based Buffer Overflow
+# backport of upstream 9.0.0483
+Patch10017: vim-8.0-cve-2022-3234.patch
+
+# CIQ CVE-2022-3235: Use After Free
+# backport of upstream 9.0.0490
+Patch10018: vim-8.0-cve-2022-3235.patch
+
+# CIQ CVE-2022-3256: use-after-free in movemark() at mark.c
+# backport of upstream 9.0.0530
+Patch10019: vim-8.0-cve-2022-3256.patch
+
+# CIQ CVE-2022-3352: use after free
+# backport of upstream 9.0.0614
+Patch10020: vim-8.0-cve-2022-3352.patch
+
+# CIQ CVE-2022-4292: use-after-free in did_set_spelllang() in src/spell.c
+# backport of upstream 9.0.0882
+Patch10021: vim-8.0-cve-2022-4292.patch
+
+# CIQ CVE-2022-3296: stack buffer overflow in ex_finally() in ex_eval.c
+# backport of upstream 9.0.0577
+Patch10022: vim-8.0-cve-2022-3296.patch
+
+# CIQ CVE-2022-3705: a use after free in the function qf_update_buffer
+# backport of upstream 9.0.0805
+Patch10023: vim-8.0-cve-2022-3705.patch
+
+# CIQ CVE-2023-0049: out-of-bounds read in function build_stl_str_hl
+# backport of upstream 9.0.1143
+Patch10024: vim-8.0-cve-2023-0049.patch
+
+# CIQ CVE-2023-0054: out-of-bounds write in do_string_sub() in eval.c
+# backport of upstream 9.0.1145
+Patch10025: vim-8.0-cve-2023-0054.patch
+
+# CIQ CVE-2023-0288: a heap-based buffer overflow
+# backport of upstream 9.0.1189
+Patch10026: vim-8.0-cve-2023-0288.patch
+
+# CIQ CVE-2023-0433: reading past the end of a line when formatting text
+# backport of upstream 9.0.1225
+Patch10027: vim-8.0-cve-2023-0433.patch
+
+# CIQ CVE-2023-4751: heap-buffer-overflow in function utfc_ptr2len in vim/vim
+# backport of upstream 9.0.1331
+Patch10028: vim-8.0-cve-2023-4751.patch
+
+# CIQ CVE-2023-4735: OOB Write ops.c in vim/vim
+# backport of upstream 9.0.1847
+Patch10029: vim-8.0-cve-2023-4735.patch
+
+# CIQ CVE-2023-4738: heap-buffer-overflow in vim_regsub_both in vim/vim
+# backport of upstream 9.0.1848
+Patch10030: vim-8.0-cve-2023-4738.patch
+
+# CIQ CVE-2023-4750: use-after-free in function bt_quickfix
+# backport of upstream 9.0.1857
+Patch10031: vim-8.0-cve-2023-4750.patch
+
+# CIQ CVE-2023-4752: use-after-free in function ins_compl_get_exp in vim/vim
+# backport of upstream 9.0.1858
+Patch10032: vim-8.0-cve-2023-4752.patch
+
+# CIQ CVE-2023-4781: heap-buffer-overflow in function vim_regsub_both in vim/vim
+# backport of upstream 9.0.1873
+Patch10033: vim-8.0-cve-2023-4781.patch
+
+# CIQ CVE-2026-26269: Netbeans specialKeys stack buffer overflow
+# backport of upstream 9.1.2148
+Patch10034: vim-8.0-cve-2026-26269.patch
+
+# CIQ CVE-2026-28418: Information disclosure via heap-based buffer overflow in Ema
+# backport of upstream 9.2.0074
+Patch10035: vim-8.0-cve-2026-28418.patch
+
+# CIQ CVE-2026-28419: Information disclosure and denial of service via malformed t
+# backport of upstream 9.2.0075
+Patch10036: vim-8.0-cve-2026-28419.patch
+
+# CIQ CVE-2026-39881: Arbitrary code execution via command injection in NetBeans i
+# backport of upstream 9.2.0316
+Patch10037: vim-8.0-cve-2026-39881.patch
+
+# CIQ CVE-2026-42307: Arbitrary code execution via OS command injection in netrw p
+# backport of upstream 9.2.0383
+Patch10038: vim-8.0-cve-2026-42307.patch
+
+# CIQ CVE-2026-44656: Arbitrary command execution via :find command-line completio
+# backport of upstream 9.2.0435
+Patch10039: vim-8.0-cve-2026-44656.patch
+
+# CIQ CVE-2026-45130: Heap buffer overflow allows arbitrary code execution or deni
+# backport of upstream 9.2.0450
+Patch10040: vim-8.0-cve-2026-45130.patch
+
+# CIQ CVE-2026-134832: information disclosure via escaped URL in tags file
+# backport of upstream 9.2.1352
+Patch10041: vim-8.0-cve-2026-134832.patch
+
+# CIQ CVE-2023-2609: NULL Pointer Dereference in get_register() at register.c
+# backport of upstream 9.0.1531
+Patch10042: vim-8.0-cve-2023-2609.patch
+
+# CIQ CVE-2023-1170: Heap-based Buffer Overflow
+# backport of upstream 9.0.1376
+Patch10043: vim-8.0-cve-2023-1170.patch
+
+# CIQ CVE-2023-1175: Incorrect Calculation of Buffer Size
+# backport of upstream 9.0.1378
+Patch10044: vim-8.0-cve-2023-1175.patch
+
+# CIQ CVE-2025-26603: heap-use-after-free in function str_to_reg in vim/vim
+# backport of upstream 9.1.1115
+Patch10045: vim-8.0-cve-2025-26603.patch
+
+# CIQ CVE-2023-2610: integer overflow vulnerability in vim
+# backport of upstream 9.0.1532
+Patch10046: vim-8.0-cve-2023-2610.patch
+
+# CIQ CVE-2021-3974: Use after free in regexp_nfa.c
+# backport of upstream 8.2.3612
+Patch10047: vim-8.0-cve-2021-3974.patch
+
+# CIQ CVE-2022-1720: buffer over-read in grab_file_name() in findfile.c
+# backport of upstream 8.2.4956
+Patch10048: vim-8.0-cve-2022-1720.patch
+
+# CIQ CVE-2023-48234: overflow in nv_z_get_count
+# backport of upstream 9.0.2109
+Patch10049: vim-8.0-cve-2023-48234.patch
+
+# CIQ CVE-2022-0351: access of memory location before start of buffer
+# backport of upstream 8.2.4206
+Patch10050: vim-8.0-cve-2022-0351.patch
+
+# CIQ CVE-2022-4293: floating point exception in num_divide() in src/eval.c
+# backport of upstream 9.0.0804
+Patch10051: vim-8.0-cve-2022-4293.patch
+
+# CIQ CVE-2023-48706: use-after-free in ex_substitute in Vim
+# backport of upstream 9.0.2121
+Patch10052: vim-8.0-cve-2023-48706.patch
+
+# CIQ CVE-2023-48233: overflow with count for :s command
+# backport of upstream 9.0.2108
+Patch10053: vim-8.0-cve-2023-48233.patch
+
+# CIQ CVE-2023-48235: overflow in ex address parsing
+# backport of upstream 9.0.2110
+Patch10054: vim-8.0-cve-2023-48235.patch
+
+# CIQ CVE-2023-46246: Integer Overflow in :history command
+# backport of upstream 9.0.2068
+Patch10055: vim-8.0-cve-2023-46246.patch
+
+# CIQ CVE-2023-1264: NULL pointer dereference issue in utfc_ptr2len
+# backport of upstream 9.0.1392
+Patch10056: vim-8.0-cve-2023-1264.patch
+
+# CIQ CVE-2024-43802: Heap Buffer Overflow in Vim's Typeahead Buffer Handling
+# backport of upstream 9.1.0697
+Patch10057: vim-8.0-cve-2024-43802.patch
+
+# CIQ CVE-2022-2980: null pointer dereference in do_mouse() at src/mouse.c
+# backport of upstream 9.0.0259
+Patch10058: vim-8.0-cve-2022-2980.patch
+
+# CIQ CVE-2022-2923: null pointer dereference in function sug_filltree
+# backport of upstream 9.0.0240
+Patch10059: vim-8.0-cve-2022-2923.patch
+
+# CIQ CVE-2023-5441: NULL pointer dereference in screen_line() in src/screen.c
+# backport of upstream 9.0.1992
+Patch10060: vim-8.0-cve-2023-5441.patch
+
+# CIQ CVE-2025-24014: segmentation fault in win_line() in Vim < 9.1.1043
+# backport of upstream 9.1.1043
+Patch10061: vim-8.0-cve-2025-24014.patch
+
+# CIQ CVE-2023-5344: Heap-based Buffer Overflow in trunc_string()
+# backport of upstream 9.0.1969
+Patch10062: vim-8.0-cve-2023-5344.patch
+
+# CIQ CVE-2023-48236: overflow in get_number
+# backport of upstream 9.0.2111
+Patch10063: vim-8.0-cve-2023-48236.patch
+
+# CIQ CVE-2018-20786: libvterm: NULL pointer dereference in vterm_screen_set_callb
+# backport of upstream 8.1.0633
+Patch10064: vim-8.0-cve-2018-20786.patch
+
+# CIQ CVE-2024-43374: use-after-free in alist_add() in src/arglist.c
+# backport of upstream 9.1.0678
+Patch10065: vim-8.0-cve-2024-43374.patch
+
+# CIQ CVE-2021-3236: NULL pointer dereference in ex_buffer_all method
+# backport of upstream 8.2.2354
+Patch10066: vim-8.0-cve-2021-3236.patch
+
+# CIQ CVE-2024-47814: use-after-free when closing buffers in Vim
+# backport of upstream 9.1.0764
+Patch10067: vim-8.0-cve-2024-47814.patch
+
+# CIQ CVE-2023-5535: use after free
+# backport of upstream 9.0.2010
+Patch10068: vim-8.0-cve-2023-5535.patch
+
+# CIQ CVE-2022-2845: Buffer Under-read
+# backport of upstream 9.0.0218
+Patch10069: vim-8.0-cve-2022-2845.patch
+
+# CIQ CVE-2022-2208: null pointer dereference in function diff_check
+# backport of upstream 8.2.5163
+Patch10070: vim-8.0-cve-2022-2208.patch
+
+# CIQ CVE-2025-22134: heap-buffer-overflow with visual mode in Vim < 9.1.1003
+# backport of upstream 9.1.1003
+Patch10071: vim-8.0-cve-2025-22134.patch
+
+# CIQ CVE-2023-48237: buffer overflow in shift_line
+# backport of upstream 9.0.2112
+Patch10072: vim-8.0-cve-2023-48237.patch
+
+# CIQ CVE-2022-2183: out-of-bounds read through get_lisp_indent() in function get
+# backport of upstream 8.2.5151
+Patch10073: vim-8.0-cve-2022-2183.patch
+# CIQ CVE-2021-3973: zero-length file name in find_file_in_path_option()
+# backport of upstream 8.2.3611 (findfile part)
+Patch10074: vim-8.0-cve-2021-3973.patch
 
 
 # gcc is no longer in buildroot by default
@@ -523,6 +839,83 @@ perl -pi -e "s,bin/nawk,bin/awk,g" runtime/tools/mve.awk
 %patch -P 3074 -p1 -b .terminal-buffer-over
 %patch -P 3075 -p1 -b .CVE-2026-73073
 %patch -P 3076 -p1 -b .sign-jump-inject
+%patch -P 3077 -p1 -b .backupcopy-umask
+%patch -P 3078 -p1 -b .netrw-mf-inject
+%patch -P 10000 -p1 -b .cve-2021-3927
+%patch -P 10001 -p1 -b .cve-2021-4166
+%patch -P 10002 -p1 -b .cve-2022-1619
+%patch -P 10003 -p1 -b .cve-2022-2124
+%patch -P 10004 -p1 -b .cve-2022-2125
+%patch -P 10005 -p1 -b .cve-2022-2126
+%patch -P 10006 -p1 -b .cve-2022-2175
+%patch -P 10007 -p1 -b .cve-2022-2206
+%patch -P 10008 -p1 -b .cve-2022-2207
+%patch -P 10009 -p1 -b .cve-2022-2210
+%patch -P 10010 -p1 -b .cve-2022-2284
+%patch -P 10011 -p1 -b .cve-2022-2285
+%patch -P 10012 -p1 -b .cve-2022-2286
+%patch -P 10013 -p1 -b .cve-2022-2287
+%patch -P 10014 -p1 -b .cve-2022-2343
+%patch -P 10015 -p1 -b .cve-2022-2344
+%patch -P 10016 -p1 -b .cve-2022-2345
+%patch -P 10017 -p1 -b .cve-2022-3234
+%patch -P 10018 -p1 -b .cve-2022-3235
+%patch -P 10019 -p1 -b .cve-2022-3256
+%patch -P 10020 -p1 -b .cve-2022-3352
+%patch -P 10021 -p1 -b .cve-2022-4292
+%patch -P 10022 -p1 -b .cve-2022-3296
+%patch -P 10023 -p1 -b .cve-2022-3705
+%patch -P 10024 -p1 -b .cve-2023-0049
+%patch -P 10025 -p1 -b .cve-2023-0054
+%patch -P 10026 -p1 -b .cve-2023-0288
+%patch -P 10027 -p1 -b .cve-2023-0433
+%patch -P 10028 -p1 -b .cve-2023-4751
+%patch -P 10029 -p1 -b .cve-2023-4735
+%patch -P 10030 -p1 -b .cve-2023-4738
+%patch -P 10031 -p1 -b .cve-2023-4750
+%patch -P 10032 -p1 -b .cve-2023-4752
+%patch -P 10033 -p1 -b .cve-2023-4781
+%patch -P 10034 -p1 -b .cve-2026-26269
+%patch -P 10035 -p1 -b .cve-2026-28418
+%patch -P 10036 -p1 -b .cve-2026-28419
+%patch -P 10037 -p1 -b .cve-2026-39881
+%patch -P 10038 -p1 -b .cve-2026-42307
+%patch -P 10039 -p1 -b .cve-2026-44656
+%patch -P 10040 -p1 -b .cve-2026-45130
+%patch -P 10041 -p1 -b .cve-2026-134832
+%patch -P 10042 -p1 -b .cve-2023-2609
+%patch -P 10043 -p1 -b .cve-2023-1170
+%patch -P 10044 -p1 -b .cve-2023-1175
+%patch -P 10045 -p1 -b .cve-2025-26603
+%patch -P 10046 -p1 -b .cve-2023-2610
+%patch -P 10047 -p1 -b .cve-2021-3974
+%patch -P 10048 -p1 -b .cve-2022-1720
+%patch -P 10049 -p1 -b .cve-2023-48234
+%patch -P 10050 -p1 -b .cve-2022-0351
+%patch -P 10051 -p1 -b .cve-2022-4293
+%patch -P 10052 -p1 -b .cve-2023-48706
+%patch -P 10053 -p1 -b .cve-2023-48233
+%patch -P 10054 -p1 -b .cve-2023-48235
+%patch -P 10055 -p1 -b .cve-2023-46246
+%patch -P 10056 -p1 -b .cve-2023-1264
+%patch -P 10057 -p1 -b .cve-2024-43802
+%patch -P 10058 -p1 -b .cve-2022-2980
+%patch -P 10059 -p1 -b .cve-2022-2923
+%patch -P 10060 -p1 -b .cve-2023-5441
+%patch -P 10061 -p1 -b .cve-2025-24014
+%patch -P 10062 -p1 -b .cve-2023-5344
+%patch -P 10063 -p1 -b .cve-2023-48236
+%patch -P 10064 -p1 -b .cve-2018-20786
+%patch -P 10065 -p1 -b .cve-2024-43374
+%patch -P 10066 -p1 -b .cve-2021-3236
+%patch -P 10067 -p1 -b .cve-2024-47814
+%patch -P 10068 -p1 -b .cve-2023-5535
+%patch -P 10069 -p1 -b .cve-2022-2845
+%patch -P 10070 -p1 -b .cve-2022-2208
+%patch -P 10071 -p1 -b .cve-2025-22134
+%patch -P 10072 -p1 -b .cve-2023-48237
+%patch -P 10073 -p1 -b .cve-2022-2183
+%patch -P 10074 -p1 -b .cve-2021-3973
 
 
 %build
@@ -1042,6 +1435,96 @@ touch %{buildroot}/%{_datadir}/%{name}/vimfiles/doc/tags
 %{_datadir}/icons/locolor/*/apps/*
 
 %changelog
+* Thu Dec 03 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.0.1763-34.1
+- Fix CVE-2018-20786 NULL pointer dereference in libvterm when out of memory
+- Fix CVE-2021-3236 NULL pointer dereference with a weird combination of autocommands
+- Fix CVE-2021-3927 heap buffer overflow in gchar_cursor() after :0put
+- Fix CVE-2021-3973 buffer overflow with CTRL-W f on an empty Visual block
+- Fix CVE-2021-3974 use-after-free with a regexp using a mark
+- Fix CVE-2021-4166 out-of-bounds read in do_arg_all()
+- Fix CVE-2022-0351 stack exhaustion with deeply nested parentheses in an expression
+- Fix CVE-2022-1619 heap buffer overflow when erasing a word on the command line
+- Fix CVE-2022-1720 out-of-bounds read with "gf" in Visual block mode
+- Fix CVE-2022-2124 out-of-bounds read in current_quote()
+- Fix CVE-2022-2125 heap buffer overflow in get_lisp_indent()
+- Fix CVE-2022-2126 out-of-bounds read in suggest_trie_walk()
+- Fix CVE-2022-2175 buffer over-read in put_on_cmdline()
+- Fix CVE-2022-2183 out-of-bounds read in get_lisp_indent()
+- Fix CVE-2022-2206 out-of-bounds read in msg_outtrans_attr()
+- Fix CVE-2022-2207 heap buffer overflow in ins_bs()
+- Fix CVE-2022-2208 NULL pointer dereference when deleting buffers in diff mode
+- Fix CVE-2022-2210 out-of-bounds write in ml_append_int()
+- Fix CVE-2022-2284 out-of-bounds read in utfc_ptr2len()
+- Fix CVE-2022-2285 integer overflow in del_typebuf()
+- Fix CVE-2022-2286 out-of-bounds read in ins_bytes()
+- Fix CVE-2022-2287 out-of-bounds read in suggest_trie_walk()
+- Fix CVE-2022-2343 heap buffer overflow in ins_compl_add() with 'infercase'
+- Fix CVE-2022-2344 heap buffer overflow in ins_compl_add()
+- Fix CVE-2022-2345 use-after-free in skipwhite()
+- Fix CVE-2022-2845 out-of-bounds read before the start of the line in display_dollar()
+- Fix CVE-2022-2923 NULL pointer dereference in sug_filltree() with an empty .dic file
+- Fix CVE-2022-2980 NULL pointer dereference in do_mouse() when not initialized
+- Fix CVE-2022-3234 heap buffer overflow in op_replace() with 'virtualedit'
+- Fix CVE-2022-3235 use-after-free in getcmdline()
+- Fix CVE-2022-3256 use-after-free in movemark()
+- Fix CVE-2022-3296 stack buffer overflow in ex_finally()
+- Fix CVE-2022-3352 use-after-free in spell_load_lang()
+- Fix CVE-2022-3705 use-after-free in qf_update_buffer()
+- Fix CVE-2022-4292 use-after-free in did_set_spelllang()
+- Fix CVE-2022-4293 floating point exception when dividing the minimum number by -1
+- Fix CVE-2023-0049 out-of-bounds read in build_stl_str_hl()
+- Fix CVE-2023-0054 out-of-bounds write in do_string_sub()
+- Fix CVE-2023-0288 heap buffer overflow after the L command with folds
+- Fix CVE-2023-0433 out-of-bounds read in same_leader() when formatting text
+- Fix CVE-2023-1170 out-of-bounds access with put in Visual block mode
+- Fix CVE-2023-1175 out-of-bounds access with virtual editing
+- Fix CVE-2023-1264 NULL pointer dereference with a nested :open command
+- Fix CVE-2023-2609 NULL pointer dereference when register contents are invalid
+- Fix CVE-2023-2610 heap buffer overflow when "~" in :substitute expands to very long text
+- Fix CVE-2023-4735 out-of-bounds write in do_addsub()
+- Fix CVE-2023-4738 heap buffer overflow in vim_regsub_both()
+- Fix CVE-2023-4750 use-after-free in bt_quickfix()
+- Fix CVE-2023-4751 heap buffer overflow in utfc_ptr2len() after :ball
+- Fix CVE-2023-4752 use-after-free in ins_compl_get_exp()
+- Fix CVE-2023-4781 heap buffer overflow in vim_regsub_both() via window exchange
+- Fix CVE-2023-5344 one-byte heap buffer overflow in trunc_string()
+- Fix CVE-2023-5441 NULL pointer dereference in Ex mode with the GUI scrollbar
+- Fix CVE-2023-5535 use-after-free from buf_contents_changed()
+- Fix CVE-2023-46246 integer overflow in :history
+- Fix CVE-2023-48233 integer overflow with a count for :s
+- Fix CVE-2023-48234 integer overflow in the "z" command count
+- Fix CVE-2023-48235 integer overflow in Ex address parsing
+- Fix CVE-2023-48236 integer overflow in get_number()
+- Fix CVE-2023-48237 integer overflow in shift_line()
+- Fix CVE-2023-48706 use-after-free in :substitute with a recursive expression
+- Fix CVE-2024-43374 use-after-free in alist_add()
+- Fix CVE-2024-43802 heap buffer overflow in ins_typebuf()
+- Fix CVE-2024-47814 use-after-free when closing a buffer
+- Fix CVE-2025-22134 heap buffer overflow with Visual mode after switching buffers
+- Fix CVE-2025-24014 NULL pointer dereference in win_line() in Ex mode with the GUI
+- Fix CVE-2025-26603 use-after-free in str_to_reg() when redirecting to a register
+- Fix CVE-2026-26269 stack buffer overflow in NetBeans specialKeys
+- Fix CVE-2026-28418 heap buffer over-read in Emacs tags file parsing
+- Fix CVE-2026-28419 heap buffer under-read in Emacs tags file parsing
+- Fix CVE-2026-39881 command injection via NetBeans defineAnnoType and specialKeys
+- Fix CVE-2026-42307 shell command injection via netrw tempfile suffix
+- Fix CVE-2026-43961 code injection via netrw mf command (from vim-8.0.1763-34)
+- Fix CVE-2026-44656 command execution via backticks in 'path' during :find completion
+- Fix CVE-2026-45130 heap buffer overflow in read_compound() with a crafted spell file
+- Fix CVE-2026-134832 tag file URLs followed via netrw, add 'tagsecure'
+  Behaviour change: the new 'tagsecure' option is on by default (it cannot
+  be set from a modeline or in the sandbox); with it on, tag file names
+  that are URLs (scheme://) are refused with E1576 instead of being
+  opened through netrw.  ":set notagsecure" restores the old behaviour.
+
+* Thu Oct 29 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 2:8.0.1763-34
+- RHEL-285535 CVE-2026-43961 vim: Vimscript injection via unescaped
+  filename in netrw s:NetrwMarkFile() filter() expression allows
+  arbitrary code execution
+
+* Thu Oct 29 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 2:8.0.1763-33
+- Fix backupcopy=auto writing in place by setting probe file permissions
+
 * Fri Oct 02 2026 Zdenek Dohnal <zdohnal@redhat.com> - 2:8.0.1763-32
 - RHEL-271024 vim: vim: Ex command injection via crafted filename in sign_jump()
 
