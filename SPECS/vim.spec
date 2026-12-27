@@ -27,7 +27,7 @@ Summary: The VIM editor
 URL:     http://www.vim.org/
 Name: vim
 Version: %{baseversion}.%{patchlevel}
-Release: 26.3%{?dist}.23
+Release: 26.4%{?dist}.23
 License: Vim and MIT
 Source0: ftp://ftp.vim.org/pub/vim/unix/vim-%{baseversion}-%{patchlevel}.tar.bz2
 Source1: virc
@@ -530,6 +530,12 @@ Patch10097: 0001-patch-9.2.0078-security-stack-buffer-overflow-in-bui.patch
 Patch10098: 0001-patch-9.2.1352-security-tagsecure-can-be-bypassed-by.patch
 # CIQ: CVE-2022-2889 (upstream 9.0.0225); see patch header for adaptation notes
 Patch10099: 0001-patch-9.0.0225-using-freed-memory-with-multiple-line.patch
+# CIQ: prerequisite for CVE-2026-155335 (upstream 9.2.0513); see patch header for adaptation notes
+Patch10100: 0001-patch-9.2.0513-CVE-2026-155335-prereq-spellfile-memory-safety.patch
+# CIQ: CVE-2026-155335 (upstream 9.2.1542); see patch header for adaptation notes
+Patch10101: 0001-patch-9.2.1542-CVE-2026-155335-crash-in-spell_read_tree.patch
+# CIQ: CVE-2026-155336 (upstream 9.2.1543); see patch header for adaptation notes
+Patch10102: 0001-patch-9.2.1543-CVE-2026-155336-BY_INDEX-with-zero-byte-value.patch
 
 
 # gcc is no longer in buildroot by default
@@ -909,6 +915,9 @@ perl -pi -e "s,bin/nawk,bin/awk,g" runtime/tools/mve.awk
 %patch -P 10097 -p1 -b .ciq-cve-2026-28422
 %patch -P 10098 -p1 -b .ciq-cve-2026-134832
 %patch -P 10099 -p1 -b .ciq-cve-2022-2889
+%patch -P 10100 -p1 -b .ciq-cve-2026-155335-prereq
+%patch -P 10101 -p1 -b .ciq-cve-2026-155335
+%patch -P 10102 -p1 -b .ciq-cve-2026-155336
 
 
 %build
@@ -1462,6 +1471,13 @@ touch %{buildroot}/%{_datadir}/%{name}/vimfiles/doc/tags
 %endif
 
 %changelog
+* Sun Dec 27 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.4.23
+- Fix CVE-2026-155335: out-of-bounds read with a spell file whose shared
+  node reference points into the middle of a tree node (upstream 9.2.1542,
+  with prerequisite 9.2.0513)
+- Fix CVE-2026-155336: out-of-bounds read with a spell file whose shared
+  node reference has a zero byte value (upstream 9.2.1543)
+
 * Fri Dec 04 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.3.23
 - Fix CVE-2022-2889 (use of freed memory with multiple line breaks in a
   Vim9 expression; upstream 9.0.0225)
