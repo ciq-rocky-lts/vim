@@ -1,0 +1,78 @@
+From 7da341560ec8db7e81cd80092b046b60a482fbbe Mon Sep 17 00:00:00 2001
+From: Bram Moolenaar <Bram@vim.org>
+Date: Wed, 24 Nov 2021 19:30:55 +0000
+Subject: [PATCH] patch 8.2.3666: libvterm is outdated
+
+Problem:    Libvterm is outdated.
+Solution:   Include patches from revision 769 to revision 789.
+
+CIQ partial backport to vim-8.2.2637 (CIQ LTS 9.2).
+CVE: CVE-2026-155334
+Upstream: 8.2.3666, string length guard only
+  (https://github.com/vim/vim/commit/7da341560ec8db7e81cd80092b046b60a482fbbe)
+Related: 9.2.1541
+  (https://github.com/vim/vim/commit/29d8c3a47a06bba2503408e3302fe4c27e8da5df)
+
+Adaptation: 9.2.1541 guards the subtraction of a pending ESC from the last
+string fragment at the end of the output. That subtraction was added by
+8.2.3666 and does not exist in 8.2.2637, so the 9.2.1541 parser.c hunk does
+not apply. 8.2.2637 does have the same unguarded subtraction where ESC \ (ST)
+ends a string: with ESC, a C0 control and then \ inside an OSC or DCS string,
+the final fragment is empty and its length underflows, causing an
+out-of-bounds read. 8.2.3666 added the guard for that place; only that hunk
+is taken, the rest of the libvterm update is not needed.
+Omitted src/version.c changes (downstream policy).
+Tests: the test from 9.2.1541, with delete() instead of the writefile() "D"
+flag, which 8.2.2637 does not have. Added a second test that terminates the
+string after the C0 control, which reaches the code changed here. The
+8.2.3666 libvterm tests cover features that are not backported.
+---
+ src/libvterm/src/parser.c      |  3 ++-
+ src/testdir/test_terminal3.vim | 24 ++++++++++++++++++++++++
+ 2 files changed, 26 insertions(+), 1 deletion(-)
+
+diff --git a/src/libvterm/src/parser.c b/src/libvterm/src/parser.c
+--- a/src/libvterm/src/parser.c
++++ b/src/libvterm/src/parser.c
+@@ -176,7 +176,8 @@ size_t vterm_input_write(VTerm *vt, const char *bytes, size_t len)
+           ((!IS_STRING_STATE() || c == 0x5c))) {
+         c += 0x40;
+         c1_allowed = TRUE;
+-        string_len -= 1;
++        if(string_len)
++          string_len -= 1;
+         vt->parser.in_esc = FALSE;
+       }
+       else {
+diff --git a/src/testdir/test_terminal3.vim b/src/testdir/test_terminal3.vim
+--- a/src/testdir/test_terminal3.vim
++++ b/src/testdir/test_terminal3.vim
+@@ -600,4 +600,28 @@ func Test_terminal_max_combining_chars()
+   exe buf . "bwipe!"
+ endfunc
+
++" An OSC string ending in ESC followed by a C0 control at the end of the
++" output must not produce a fragment with an underflowed length.
++func Test_terminal_osc_esc_c0_at_end()
++  CheckUnix
++  call writefile(0z1b5d35313b581b01, 'Xosc_esc_c0', 'b')
++  let buf = term_start(['cat', 'Xosc_esc_c0'])
++  call WaitForAssert({-> assert_equal('finished', term_getstatus(buf))})
++  call TermWait(buf)
++  exe buf .. 'bwipe!'
++  call delete('Xosc_esc_c0')
++endfunc
++
++" Same, but with the string terminated right after the C0 control: the final
++" fragment is empty and its length must not underflow.
++func Test_terminal_osc_esc_c0_before_st()
++  CheckUnix
++  call writefile(0z1b5d35313b5b5d1b015c, 'Xosc_esc_c0_st', 'b')
++  let buf = term_start(['cat', 'Xosc_esc_c0_st'])
++  call WaitForAssert({-> assert_equal('finished', term_getstatus(buf))})
++  call TermWait(buf)
++  exe buf .. 'bwipe!'
++  call delete('Xosc_esc_c0_st')
++endfunc
++
+ " vim: shiftwidth=2 sts=2 expandtab

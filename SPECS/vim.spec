@@ -27,7 +27,7 @@ Summary: The VIM editor
 URL:     http://www.vim.org/
 Name: vim
 Version: %{baseversion}.%{patchlevel}
-Release: 26.4%{?dist}.23
+Release: 26.5%{?dist}.23
 License: Vim and MIT
 Source0: ftp://ftp.vim.org/pub/vim/unix/vim-%{baseversion}-%{patchlevel}.tar.bz2
 Source1: virc
@@ -537,6 +537,8 @@ Patch10101: 0001-patch-9.2.0513-security-memory-safety-issues-in-spel.patch
 Patch10102: 0001-patch-9.2.1542-security-crash-in-spell_read_tree.patch
 # CIQ: CVE-2026-155336 (upstream 9.2.1543); see patch header for adaptation notes
 Patch10103: 0001-patch-9.2.1543-security-BY_INDEX-with-zero-byte-valu.patch
+# CIQ: CVE-2026-155334 (length guard from upstream 8.2.3666); see patch header for adaptation notes
+Patch10104: 0001-patch-8.2.3666-libvterm-string-length-guard.patch
 
 # gcc is no longer in buildroot by default
 BuildRequires: gcc
@@ -919,6 +921,7 @@ perl -pi -e "s,bin/nawk,bin/awk,g" runtime/tools/mve.awk
 %patch -P 10101 -p1 -b .ciq-cve-2026-155335-prereq
 %patch -P 10102 -p1 -b .ciq-cve-2026-155335
 %patch -P 10103 -p1 -b .ciq-cve-2026-155336
+%patch -P 10104 -p1 -b .ciq-cve-2026-155334
 
 %build
 cd src
@@ -1471,6 +1474,10 @@ touch %{buildroot}/%{_datadir}/%{name}/vimfiles/doc/tags
 %endif
 
 %changelog
+* Mon Dec 28 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.5.23
+- Fix CVE-2026-155334: out-of-bounds read in libvterm when a string fragment
+  length underflows (length guard from upstream 8.2.3666)
+
 * Mon Dec 28 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.4.23
 - Fix CVE-2026-154491: arbitrary Ex command execution during C
   omni-completion via tags file names (upstream 9.2.1540)
