@@ -1,0 +1,153 @@
+From b83c446b35a0d45122a5eeda80dbdb0f17941a32 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Fri, 18 Dec 2026 15:38:38 +0000
+Subject: [PATCH] patch 9.2.1542: [security]: crash in spell_read_tree()
+
+Problem:  [security]: spell: a crafted spell file with a shared BY_INDEX
+          reference into the middle of a tree node makes a character
+          byte be used as a sibling count, causing a crash (SounLabs).
+Solution: When reading a tree, check that every child index points to
+          the start of a node.
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-f3v7-jmv2-27hx
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.2).
+CVE: CVE-2026-155335
+Upstream: 9.2.1542
+  (https://github.com/vim/vim/commit/b83c446b35a0d45122a5eeda80dbdb0f17941a32)
+Requires 9.2.0513 (applied by the previous patch).
+Omitted src/version.c changes (downstream policy).
+Adaptation: tree_node_refs_valid() uses int/TRUE/FALSE and declares its loop
+  variables at the top of the function, matching the 8.2.2637 code style;
+  the logic is unchanged. The check in spell_read_tree() is indented one
+  level deeper, inside "if (len > 0)".
+Tests: test_spellfile.vim: Test_spell_word_tree_index_into_node as upstream.
+  Upstream also changes the expected result of
+  Test_spell_sug_tree_count_words_index_overflow, which 8.2.2637 does not
+  have; it is added here in its final form, with its own language name so
+  that it does not share a loaded spell file with
+  Test_spell_sug_tree_count_words_overflow. The mkdir() "R" flag is not
+  available in 8.2.2637, an explicit delete() is used instead.
+---
+ src/spellfile.c                | 34 ++++++++++++++++++++++++-
+ src/testdir/test_spellfile.vim | 50 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 83 insertions(+), 1 deletion(-)
+
+diff --git a/src/spellfile.c b/src/spellfile.c
+--- a/src/spellfile.c
++++ b/src/spellfile.c
+@@ -319,6 +319,7 @@ static int set_sofo(slang_T *lp, char_u *from, char_u *to);
+ static void set_sal_first(slang_T *lp);
+ static int *mb_str2wide(char_u *s);
+ static int spell_read_tree(FILE *fd, char_u **bytsp, long *bytsp_len, idx_T **idxsp, int prefixtree, int prefixcnt);
++static int tree_node_refs_valid(char_u *byts, idx_T *idxs, long len);
+ static idx_T read_tree_node(FILE *fd, char_u *byts, idx_T *idxs, int maxidx, idx_T startidx, int prefixtree, int maxprefcondnr, int depth);
+ static void set_spell_charflags(char_u *flags, int cnt, char_u *upp);
+ static int set_spell_chartab(char_u *fol, char_u *low, char_u *upp);
+@@ -1630,12 +1631,43 @@ spell_read_tree(
+ 	idx = read_tree_node(fd, bp, ip, len, 0, prefixtree, prefixcnt, 0);
+ 	if (idx < 0)
+ 	    return idx;
+-	if (idx != len)
++	if (idx != len || !tree_node_refs_valid(bp, ip, len))
+ 	    return SP_FORMERROR;
+     }
+     return 0;
+ }
+
++/*
++ * Return TRUE if every child index in the tree, including shared references
++ * read as BY_INDEX, points to the start of a node.  Nodes are stored one after
++ * the other, so their starts are found by stepping over the sibling counts.
++ */
++    static int
++tree_node_refs_valid(char_u *byts, idx_T *idxs, long len)
++{
++    char_u	*is_node = alloc_clear(len);
++    int		ok = TRUE;
++    long	i;
++    long	j;
++
++    if (is_node == NULL)
++	return FALSE;
++    for (i = 0; i < len; i += byts[i] + 1)
++	is_node[i] = TRUE;
++
++    for (i = 0; i < len && ok; i += byts[i] + 1)
++	for (j = i + 1; j <= i + byts[i]; ++j)
++	    if (byts[j] != 0
++		    && (idxs[j] < 0 || idxs[j] >= len || !is_node[idxs[j]]))
++	    {
++		ok = FALSE;
++		break;
++	    }
++
++    vim_free(is_node);
++    return ok;
++}
++
+ /*
+  * Read one row of siblings from the spell file and store it in the byte array
+  * "byts" and index array "idxs".  Recursively read the children.
+diff --git a/src/testdir/test_spellfile.vim b/src/testdir/test_spellfile.vim
+--- a/src/testdir/test_spellfile.vim
++++ b/src/testdir/test_spellfile.vim
+@@ -988,5 +988,55 @@ func Test_mkspell_empty_dic()
+   call delete('XtestEmpty.spl')
+ endfunc
+
++" A crafted .sug file whose fold word tree has a BY_INDEX reference into the
++" middle of a node made tree_count_words() read beyond the end of the tree.
++" Such a reference is now rejected when reading the tree.
++func Test_spell_sug_tree_count_words_index_overflow()
++  call mkdir('Xrtp/spell', 'p')
++  " VIMspell + v50, SN_SUGFILE(ts), SN_END, LWORDTREE word "a",
++  " empty KWORDTREE/PREFIXTREE
++  let spl = eval('0z56494D7370656C6C320B000000000800000000650000'
++        \ .. '01FF00000004016101000000000000000000')
++  " VIMsug + v1, matching ts, SUGWORDTREE{node:1,BY_INDEX->1,'A'}, empty
++  " SUGTABLE
++  let sug = 0z56494D7375670100000000650000010000000201010000014100000000
++  call writefile(spl, 'Xrtp/spell/Xsugidx.utf-8.spl', 'b')
++  call writefile(sug, 'Xrtp/spell/Xsugidx.utf-8.sug', 'b')
++
++  new
++  set runtimepath+=./Xrtp
++  set spelllang=Xsugidx
++  set spell
++  call assert_fails("call spellsuggest('helllo')", 'E782:')
++
++  set spell& spelllang& runtimepath&
++  bwipe!
++  call delete('Xrtp', 'rf')
++endfunc
++
++" A crafted .spl file whose fold word tree has a BY_INDEX reference into the
++" middle of a node made the byte there be used as a sibling count, reading
++" beyond the end of the tree.
++func Test_spell_word_tree_index_into_node()
++  call mkdir('Xrtp/spell', 'p')
++  " VIMspell + v50, SN_END, LWORDTREE{node:2,BY_INDEX->4 'Y','A'},
++  " {node:2,'m',end-of-word}, {node:1,end-of-word}, empty KWORDTREE and
++  " PREFIXTREE.  Index 4 is the 'm' (109) in the second node.
++  let spl = 0z56494D7370656C6C32FF000000080201000004594102.6D00.0100.0000000000000000
++  call writefile(spl, 'Xrtp/spell/Xbyidx.utf-8.spl', 'b')
++
++  " Clear any previously loaded spell files.
++  set encoding=utf-8
++  new
++  set runtimepath+=./Xrtp
++  set spelllang=Xbyidx
++  call assert_fails('set spell', 'E759:')
++  call assert_fails('spelldump', 'E756:')
++
++  set spell& spelllang& runtimepath&
++  %bwipe!
++  call delete('Xrtp', 'rf')
++endfunc
++
+
+ " vim: shiftwidth=2 sts=2 expandtab

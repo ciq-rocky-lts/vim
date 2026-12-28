@@ -1,0 +1,57 @@
+From d658f7383f9323032c2b52b9fcbf3bfbbe056e22 Mon Sep 17 00:00:00 2001
+From: Christian Brabandt <cb@256bit.org>
+Date: Fri, 18 Dec 2026 17:47:58 +0000
+Subject: [PATCH] patch 9.2.1543: [security]: BY_INDEX with zero byte value
+ accepted in spellfile
+
+Problem:  [security]: a crafted spell file with a shared node reference
+          whose byte value is zero keeps the node index in an
+          end-of-word entry, which is then used as a prefix condition
+          number, reading a pointer beyond the end of sl_prefprog and
+          dereferencing it (Johnathan Huu Tri).
+Solution: Reject a BY_INDEX entry with an <xbyte> value <= 0 when
+          reading the spell file.
+
+Github Advisory:
+https://github.com/vim/vim/security/advisories/GHSA-p5j4-cw3q-3rm2
+
+Signed-off-by: Christian Brabandt <cb@256bit.org>
+
+CIQ backport to vim-8.2.2637 (CIQ LTS 9.2).
+CVE: CVE-2026-155336
+Upstream: 9.2.1543
+  (https://github.com/vim/vim/commit/d658f7383f9323032c2b52b9fcbf3bfbbe056e22)
+Omitted src/version.c changes (downstream policy).
+Adaptation: none, only line offsets and test context differ.
+Tests: test_spellfile.vim hunk as upstream.
+---
+ src/spellfile.c                | 2 ++
+ src/testdir/test_spellfile.vim | 4 ++++
+ 2 files changed, 6 insertions(+)
+
+diff --git a/src/spellfile.c b/src/spellfile.c
+--- a/src/spellfile.c
++++ b/src/spellfile.c
+@@ -1771,6 +1771,8 @@ read_tree_node(
+ 		    return SP_FORMERROR;
+ 		idxs[idx] = n + SHARED_MASK;
+ 		c = getc(fd);				// <xbyte>
++		if (c <= 0)
++		    return c < 0 ? SP_TRUNCERROR : SP_FORMERROR;
+ 	    }
+ 	}
+ 	byts[idx++] = c;
+diff --git a/src/testdir/test_spellfile.vim b/src/testdir/test_spellfile.vim
+--- a/src/testdir/test_spellfile.vim
++++ b/src/testdir/test_spellfile.vim
+@@ -410,6 +410,10 @@ func Test_spellfile_format_error()
+   " PREFIXTREE: invalid nodeidx
+   call Spellfile_Test(0zFF00000000000000000000000201010000, 'E759:')
+
++  " LWORDTREE: BY_INDEX with a zero <xbyte>, which would keep SHARED_MASK in
++  " the index of an end-of-word entry.
++  call Spellfile_Test(0zFF00000003020100000100000000000000000000, 'E759:')
++
+   let &rtp = save_rtp
+   call delete('Xtest', 'rf')
+ endfunc
