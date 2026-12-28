@@ -27,7 +27,7 @@ Summary: The VIM editor
 URL:     http://www.vim.org/
 Name: vim
 Version: %{baseversion}.%{patchlevel}
-Release: 26.4%{?dist}.23
+Release: 26.5%{?dist}.23
 License: Vim and MIT
 Source0: ftp://ftp.vim.org/pub/vim/unix/vim-%{baseversion}-%{patchlevel}.tar.bz2
 Source1: virc
@@ -536,6 +536,8 @@ Patch10100: 0001-patch-9.2.0513-CVE-2026-155335-prereq-spellfile-memory-safety.p
 Patch10101: 0001-patch-9.2.1542-CVE-2026-155335-crash-in-spell_read_tree.patch
 # CIQ: CVE-2026-155336 (upstream 9.2.1543); see patch header for adaptation notes
 Patch10102: 0001-patch-9.2.1543-CVE-2026-155336-BY_INDEX-with-zero-byte-value.patch
+# CIQ: CVE-2026-155334 (upstream 9.2.1541 and 8.2.3666); see patch header for adaptation notes
+Patch10103: 0001-patch-9.2.1541-CVE-2026-155334-libvterm-string-fragment-length.patch
 
 
 # gcc is no longer in buildroot by default
@@ -918,6 +920,7 @@ perl -pi -e "s,bin/nawk,bin/awk,g" runtime/tools/mve.awk
 %patch -P 10100 -p1 -b .ciq-cve-2026-155335-prereq
 %patch -P 10101 -p1 -b .ciq-cve-2026-155335
 %patch -P 10102 -p1 -b .ciq-cve-2026-155336
+%patch -P 10103 -p1 -b .ciq-cve-2026-155334
 
 
 %build
@@ -1471,6 +1474,11 @@ touch %{buildroot}/%{_datadir}/%{name}/vimfiles/doc/tags
 %endif
 
 %changelog
+* Mon Dec 28 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.5.23
+- Fix CVE-2026-155334: out-of-bounds read in a terminal window when an ESC
+  followed by a control character occurs inside an OSC or DCS string
+  (upstream 9.2.1541, with the libvterm guard from 8.2.3666)
+
 * Sun Dec 27 2026 Jeff Uphoff <juphoff@ciq.com> - 2:8.2.2637-26.4.23
 - Fix CVE-2026-155335: out-of-bounds read with a spell file whose shared
   node reference points into the middle of a tree node (upstream 9.2.1542,
